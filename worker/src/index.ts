@@ -1,5 +1,5 @@
 import { launch } from "@cloudflare/playwright";
-import { extractAuthorizationCode, allowedLoginUrl, allowedAuthorizeUrl } from "./oauth";
+import { extractAuthorizationCode, allowedLoginUrl, allowedAuthorizeUrl, loginHostObservation } from "./oauth";
 import { accessStatus, loginRateLimitStatus } from "./security";
 import {
   EMAIL_SELECTORS, PASSWORD_SELECTORS, LOGIN_BUTTON_SELECTORS,
@@ -134,28 +134,39 @@ export default {
           checkStage = "browser_page";
           const checkPage = await checkContext.newPage();
           let navigationStatus: number | null = null;
+          const hostPolicy: Record<string, ReturnType<typeof loginHostObservation>> = {};
+          const recordHost = (checkpoint: string) => {
+            hostPolicy[checkpoint] = loginHostObservation(checkPage.url(), env.ALLOWED_LOGIN_HOSTS || "");
+          };
           try {
             checkStage = "login_navigation";
             const navResponse = await checkPage.goto(body.url, { waitUntil: "domcontentloaded", timeout: 30000 });
             navigationStatus = navResponse?.status() ?? null;
+            recordHost("navigation");
             checkStage = "login_email_field";
             // Give the dynamically rendered Gigya email field the full
             // timeout instead of dividing it across hidden template selectors.
             const emailControl = await firstVisible(s => checkPage.locator(s).first(), EMAIL_SELECTORS, 30000);
+            recordHost("email");
             checkStage = "login_email_readiness";
             const emailReady = await inputReadiness(emailControl);
             checkStage = "login_password_field";
             // Peugeot may expose only the email step initially. Don't hold
             // a credential-free inspection open for a nonexistent next step.
             const passwordControl = await firstVisible(s => checkPage.locator(s).first(), PASSWORD_SELECTORS, 10000);
+            recordHost("password");
             checkStage = "login_password_readiness";
             const passwordReady = await inputReadiness(passwordControl);
             checkStage = "login_submit";
             await firstVisible(s => checkPage.locator(s).first(), LOGIN_BUTTON_SELECTORS, 10000);
-            return reply({ status: "ok", login_form: true, input_readiness: {
+            recordHost("submit");
+            const rejected = (["navigation", "email", "password", "submit"] as const)
+              .find(checkpoint => !hostPolicy[checkpoint]?.allowed);
+            return reply({ status: rejected ? "host_policy_blocked" : "ok", login_form: true,
+              host_policy: hostPolicy, input_readiness: {
               email_enabled: emailReady.enabled, email_editable: emailReady.editable,
               password_enabled: passwordReady.enabled, password_editable: passwordReady.editable,
-            } });
+            } }, rejected ? 502 : 200);
           } catch (error) {
             // The public page may contain OAuth parameters, but these indicators
             // are strict booleans/counts plus fixed categories. Never serialize
@@ -248,7 +259,7 @@ export default {
               // Keep the existing public-page diagnosis when frames detach.
             }
             console.warn("Peugeot public login-page check failed", checkStage, safeFailureKind(error));
-            return reply({ ...diagnostic(checkStage, error), ...(publicPage ? { public_page: publicPage } : {}), ...(formVisibility ? { form_visibility: formVisibility } : {}) }, 502);
+            return reply({ ...diagnostic(checkStage, error), host_policy: hostPolicy, ...(publicPage ? { public_page: publicPage } : {}), ...(formVisibility ? { form_visibility: formVisibility } : {}) }, 502);
           }
         } finally {
           try { await checkContext.close(); } catch { /* Keep original outcome. */ }
@@ -314,7 +325,9 @@ export default {
         stage = "login_email_field";
         const emailField = await firstVisible(s => page.locator(s).first(), EMAIL_SELECTORS, selectorTimeout);
         stage = "login_email_host";
-        if (!allowedLoginUrl(page.url(), env.ALLOWED_LOGIN_HOSTS || "")) {
+        const emailHost = loginHostObservation(page.url(), env.ALLOWED_LOGIN_HOSTS || "");
+        if (!emailHost.allowed) {
+          console.warn("Worker login host rejected", stage, emailHost.category);
           throw new Error("Login navigation left trusted provider host");
         }
         stage = "login_email_fill";
@@ -322,7 +335,9 @@ export default {
         stage = "login_password_field";
         const passwordField = await firstVisible(s => page.locator(s).first(), PASSWORD_SELECTORS, selectorTimeout);
         stage = "login_password_host";
-        if (!allowedLoginUrl(page.url(), env.ALLOWED_LOGIN_HOSTS || "")) {
+        const passwordHost = loginHostObservation(page.url(), env.ALLOWED_LOGIN_HOSTS || "");
+        if (!passwordHost.allowed) {
+          console.warn("Worker login host rejected", stage, passwordHost.category);
           throw new Error("Login navigation left trusted provider host");
         }
         stage = "login_password_fill";

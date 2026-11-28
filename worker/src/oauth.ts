@@ -69,3 +69,15 @@ export function allowedAuthorizeUrl(rawUrl: string, allowedHosts: string): boole
     return false;
   }
 }
+
+/** Public host-policy observation. Never disclose an arbitrary hostname or URL. */
+export function loginHostObservation(rawUrl: string, allowedHosts: string) {
+  let category: "peugeot_entry" | "peugeot_identity" | "peugeot_site" | "other" | "unknown" = "unknown";
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase();
+    category = host === "idpcvs.peugeot.com" ? "peugeot_entry" :
+      host === "id-dcr.peugeot.com" ? "peugeot_identity" :
+      host === "my.peugeot.com" ? "peugeot_site" : host ? "other" : "unknown";
+  } catch { /* Never report arbitrary URL text. */ }
+  return { category, allowed: allowedLoginUrl(rawUrl, allowedHosts) };
+}

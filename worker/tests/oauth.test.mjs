@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { extractAuthorizationCode, allowedLoginUrl, allowedAuthorizeUrl } from "../src/oauth.ts";
+import { extractAuthorizationCode, allowedLoginUrl, allowedAuthorizeUrl, loginHostObservation } from "../src/oauth.ts";
 
 test("extracts callback code and decodes query parameters", () => {
   assert.equal(extractAuthorizationCode("mymap://oauth2redirect/nl-NL?code=a%2Bb%3D"), "a+b=");
@@ -88,4 +88,13 @@ test("authorize URL rejects missing required fields, unexpected params and dupli
   extra.searchParams.append("next", "https://evil.test");
   assert.equal(allowedAuthorizeUrl(extra.href, hosts), false);
   assert.equal(allowedAuthorizeUrl(validAuthorize.href, ""), false);
+});
+
+test("host diagnostics identify known categories without relaxing policy or exposing arbitrary URLs", () => {
+  const allowed = "idpcvs.peugeot.com";
+  assert.deepEqual(loginHostObservation("https://idpcvs.peugeot.com/path?code=secret", allowed), {category:"peugeot_entry",allowed:true});
+  assert.deepEqual(loginHostObservation("https://id-dcr.peugeot.com/login", allowed), {category:"peugeot_identity",allowed:false});
+  assert.deepEqual(loginHostObservation("https://id-dcr.peugeot.com/login", allowed+",id-dcr.peugeot.com"), {category:"peugeot_identity",allowed:true});
+  assert.deepEqual(loginHostObservation("http://idpcvs.peugeot.com/login", allowed), {category:"peugeot_entry",allowed:false});
+  assert.deepEqual(loginHostObservation("https://idpcvs.peugeot.com.evil.test/?secret=x", allowed), {category:"other",allowed:false});
 });

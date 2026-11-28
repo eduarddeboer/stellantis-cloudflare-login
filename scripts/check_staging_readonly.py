@@ -136,6 +136,14 @@ def safe_report(status: int, data: dict) -> list[str]:
         report.append("Reason: " + reason)
     if data.get("login_form") is True:
         report.append("Login form: detected (no credentials submitted)")
+    policy = data.get("host_policy")
+    if isinstance(policy, dict):
+        for checkpoint in ("navigation", "email", "password", "submit"):
+            observation = policy.get(checkpoint)
+            if isinstance(observation, dict):
+                category, allowed = observation.get("category"), observation.get("allowed")
+                if isinstance(category, str) and category in CATEGORIES and type(allowed) is bool:
+                    report.append(f"Host policy {checkpoint}: {category}; allowed={allowed}")
     readiness = data.get("input_readiness")
     if isinstance(readiness, dict):
         for key in ("email_enabled", "email_editable", "password_enabled", "password_editable"):
@@ -185,6 +193,9 @@ def main() -> int:
         status, data = inspect(worker, secret, "/login-page-check", url)
         for line in safe_report(status, data):
             print(line)
+        if data.get("status") == "host_policy_blocked":
+            print("STOP: public login form is on a host rejected by the current login policy")
+            return 1
         if status == 401:
             print("STOP: Worker API key rejected")
             return 1

@@ -238,5 +238,17 @@ class StagingReadOnlyTests(unittest.TestCase):
         )
 
 
+
+class HostPolicyReportTests(unittest.TestCase):
+    def test_only_fixed_host_categories_and_booleans_are_printed(self):
+        data = {"host_policy": {"navigation": {"category": "peugeot_entry", "allowed": True},
+                                "email": {"category": "peugeot_identity", "allowed": False},
+                                "password": {"category": "SECRET", "allowed": False},
+                                "submit": {"category": "peugeot_site", "allowed": "SECRET"}}}
+        lines = module.safe_report(502, data)
+        self.assertIn("Host policy navigation: peugeot_entry; allowed=True", lines)
+        self.assertIn("Host policy email: peugeot_identity; allowed=False", lines)
+        self.assertNotIn("SECRET", "\n".join(lines))
+
 if __name__ == "__main__":
     unittest.main()
