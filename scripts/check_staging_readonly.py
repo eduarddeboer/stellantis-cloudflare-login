@@ -25,6 +25,8 @@ USER_AGENT = "stellantis-staging-check/1.0"
 STAGES = frozenset({
     "browser_launch", "browser_context", "browser_page",
     "login_navigation", "login_email_field", "login_password_field",
+    "login_email_host", "login_email_fill", "login_email_readiness",
+    "login_password_host", "login_password_fill", "login_password_readiness",
     "login_submit", "consent_submit", "oauth_callback",
 })
 REASONS = frozenset({"timeout", "browser_limit", "browser_error"})
@@ -134,6 +136,11 @@ def safe_report(status: int, data: dict) -> list[str]:
         report.append("Reason: " + reason)
     if data.get("login_form") is True:
         report.append("Login form: detected (no credentials submitted)")
+    readiness = data.get("input_readiness")
+    if isinstance(readiness, dict):
+        for key in ("email_enabled", "email_editable", "password_enabled", "password_editable"):
+            if type(readiness.get(key)) is bool:
+                report.append(f"{key}: {readiness[key]}")
     page = data.get("public_page")
     if isinstance(page, dict):
         if page.get("page_category") in CATEGORIES:

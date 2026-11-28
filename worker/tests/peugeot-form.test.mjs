@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   EMAIL_SELECTORS, PASSWORD_SELECTORS, LOGIN_BUTTON_SELECTORS,
-  CONSENT_BUTTON_SELECTORS, firstVisible,
+  CONSENT_BUTTON_SELECTORS, firstVisible, inputReadiness,
 } from "../src/peugeot-form.ts";
 
 test("Peugeot flow supports both old and new login submit elements", () => {
@@ -71,4 +71,18 @@ test("firstVisible fails without printing DOM or account data", async () => {
     ),
     error => error.message === "Expected visible form control not found",
   );
+});
+
+test("firstVisible preserves timeout category but not raw error data", async () => {
+  await assert.rejects(() => firstVisible(() => ({ async waitFor() {
+    throw new Error("Timeout 5000ms secret@example.invalid");
+  } }), ["#email"], 5000), error => error.message === "Expected visible form control not found (timeout)");
+});
+
+test("readiness reports enabled and editable independently, without reading values", async () => {
+  const result = await inputReadiness({
+    async isEnabled(opts) { assert.equal(opts.timeout, 5000); return true; },
+    async isEditable(opts) { assert.equal(opts.timeout, 5000); return false; },
+  });
+  assert.deepEqual(result, { enabled: true, editable: false });
 });

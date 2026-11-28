@@ -110,6 +110,21 @@ class WorkerClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIsInstance(ctx.exception, module.WorkerOAuthKeyRejected)
 
 
+    async def test_worker_failure_reports_only_allowlisted_stage_and_reason(self):
+        session = FakeSession(FakeResponse(502, {"stage": "login_email_fill", "reason": "timeout", "message": "SECRET"}))
+        with self.assertLogs(module.__name__, level="WARNING") as logs:
+            with self.assertRaises(module.WorkerOAuthError) as ctx:
+                await module.get_code_from_worker(
+                    session, email="test@example.invalid", password="secret-not-real",
+                    authorize_url="https://example.invalid", api_key=API_KEY,
+                    worker_url=ENDPOINT, confirmed=True,
+                )
+        self.assertIn("stage=login_email_fill; reason=timeout", str(ctx.exception))
+        self.assertNotIn("SECRET", str(logs.output))
+        self.assertNotIn("secret-not-real", str(logs.output))
+        self.assertEqual(module.safe_worker_failure(502, {"stage": ["secret"], "reason": "secret"}), "HTTP 502")
+
+
 class ControlOwnershipTests(unittest.TestCase):
     def test_ha_remote_login_has_no_legacy_http_post(self):
         path = ROOT / "custom_components/stellantis_vehicles/stellantis.py"

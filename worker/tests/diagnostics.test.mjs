@@ -21,3 +21,14 @@ test("diagnostics never expose OAuth URLs, credentials or provider error strings
   assert.equal(JSON.stringify(body).includes(raw), false);
   assert.equal(JSON.stringify(body).includes("secret"), false);
 });
+
+test("new login stages and sanitized timeout names are distinct", () => {
+  const error = new Error("private@example.invalid");
+  error.name = "TimeoutError";
+  assert.equal(safeFailureKind(error), "timeout");
+  for (const stage of ["login_email_field", "login_email_host", "login_email_fill"]) {
+    assert.equal(diagnostic(stage, error).stage, stage);
+    assert.equal(diagnostic(stage, error).reason, "timeout");
+    assert.ok(!JSON.stringify(diagnostic(stage, error)).includes("private"));
+  }
+});

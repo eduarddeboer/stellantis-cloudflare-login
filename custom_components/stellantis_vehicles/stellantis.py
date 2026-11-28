@@ -169,14 +169,14 @@ class StellantisBase:
         self.logger_filter = SENSITIVE_DATA_FILTER
 
     def start_session(self):
-        if not self._session:
+        if not self._session or self._session.closed:
             self._session = aiohttp.ClientSession()
 
     async def close_session(self):
-        if not self._session or self._session.closed:
-            return
-        await self._session.close()
+        session = self._session
         self._session = None
+        if session is not None and not session.closed:
+            await session.close()
 
     def set_mobile_app(self, mobile_app, country_code):
         if mobile_app in MOBILE_APPS:
@@ -341,6 +341,12 @@ class StellantisBase:
             _LOGGER.error("Unexpected error during request to %s (%s)",
                           _safe_http_endpoint(url), type(exc).__name__)
             raise
+        finally:
+            # Temporary OAuth configuration owners must not retain a session
+            # while a form is open or after the user abandons it. The runtime
+            # vehicle coordinator keeps its existing persistent session policy.
+            if getattr(self, "_flow_owned_session", False):
+                await self.close_session()
 
     def do_async(self, async_func, delay=0, *, wait):
         """Schedule a coroutine on self._hass.loop from any thread.
@@ -425,12 +431,14 @@ class StellantisOauth(StellantisBase):
         if worker_endpoint is not None:
             if not worker_api_key or not worker_trust_confirm:
                 raise WorkerOAuthError("Worker key and owner confirmation required")
-            self.start_session()
-            code = await get_code_from_worker(
-                self._session, email=email, password=password,
-                authorize_url=self.get_oauth_url(), api_key=worker_api_key,
-                worker_url=worker_endpoint, confirmed=worker_trust_confirm,
-            )
+            # This one-shot Worker request owns its session, including on
+            # failure or cancellation. Never retain it in an unfinished flow.
+            async with aiohttp.ClientSession() as worker_session:
+                code = await get_code_from_worker(
+                    worker_session, email=email, password=password,
+                    authorize_url=self.get_oauth_url(), api_key=worker_api_key,
+                    worker_url=worker_endpoint, confirmed=worker_trust_confirm,
+                )
             self.logger_filter.add_custom_value(code)
             return {"code": code}
         # Fail closed: the fork never transmits credentials to the old shared

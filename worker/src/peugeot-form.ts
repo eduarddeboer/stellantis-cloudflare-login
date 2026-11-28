@@ -57,7 +57,27 @@ export async function firstVisible<T extends {
   try {
     await control.waitFor({ state: "visible", timeout: Math.max(1000, totalTimeoutMs) });
     return control;
-  } catch {
+  } catch (error) {
+    // Preserve only a fixed error category, never the original Playwright text.
+    const message = error instanceof Error ? error.message.toLowerCase() : "";
+    if ((message.includes("429") && message.includes("browser")) ||
+        message.includes("browser time limit exceeded") || message.includes("rate limit")) {
+      throw new Error("Browser rate limit");
+    }
+    if ((error instanceof Error && error.name === "TimeoutError") ||
+        message.includes("timeout") || message.includes("timed out")) {
+      throw new Error("Expected visible form control not found (timeout)");
+    }
     throw new Error("Expected visible form control not found");
   }
+}
+
+/** Credential-free snapshot; do not read input values or page content. */
+export async function inputReadiness(control: {
+  isEnabled: (opts: { timeout: number }) => Promise<boolean>;
+  isEditable: (opts: { timeout: number }) => Promise<boolean>;
+}): Promise<{ enabled: boolean; editable: boolean }> {
+  const enabled = await control.isEnabled({ timeout: 5000 });
+  const editable = await control.isEditable({ timeout: 5000 });
+  return { enabled, editable };
 }

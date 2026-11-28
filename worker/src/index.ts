@@ -3,7 +3,7 @@ import { extractAuthorizationCode, allowedLoginUrl, allowedAuthorizeUrl } from "
 import { accessStatus, loginRateLimitStatus } from "./security";
 import {
   EMAIL_SELECTORS, PASSWORD_SELECTORS, LOGIN_BUTTON_SELECTORS,
-  CONSENT_BUTTON_SELECTORS, firstVisible,
+  CONSENT_BUTTON_SELECTORS, firstVisible, inputReadiness,
 } from "./peugeot-form";
 import { diagnostic, safeFailureKind, type LoginStage } from "./diagnostics";
 import { sanitizePublicPageReport, type PublicPageSignals } from "./public-page-signals";
@@ -141,14 +141,21 @@ export default {
             checkStage = "login_email_field";
             // Give the dynamically rendered Gigya email field the full
             // timeout instead of dividing it across hidden template selectors.
-            await firstVisible(s => checkPage.locator(s).first(), EMAIL_SELECTORS, 30000);
+            const emailControl = await firstVisible(s => checkPage.locator(s).first(), EMAIL_SELECTORS, 30000);
+            checkStage = "login_email_readiness";
+            const emailReady = await inputReadiness(emailControl);
             checkStage = "login_password_field";
             // Peugeot may expose only the email step initially. Don't hold
             // a credential-free inspection open for a nonexistent next step.
-            await firstVisible(s => checkPage.locator(s).first(), PASSWORD_SELECTORS, 10000);
+            const passwordControl = await firstVisible(s => checkPage.locator(s).first(), PASSWORD_SELECTORS, 10000);
+            checkStage = "login_password_readiness";
+            const passwordReady = await inputReadiness(passwordControl);
             checkStage = "login_submit";
             await firstVisible(s => checkPage.locator(s).first(), LOGIN_BUTTON_SELECTORS, 10000);
-            return reply({ status: "ok", login_form: true });
+            return reply({ status: "ok", login_form: true, input_readiness: {
+              email_enabled: emailReady.enabled, email_editable: emailReady.editable,
+              password_enabled: passwordReady.enabled, password_editable: passwordReady.editable,
+            } });
           } catch (error) {
             // The public page may contain OAuth parameters, but these indicators
             // are strict booleans/counts plus fixed categories. Never serialize
@@ -306,15 +313,19 @@ export default {
         }
         stage = "login_email_field";
         const emailField = await firstVisible(s => page.locator(s).first(), EMAIL_SELECTORS, selectorTimeout);
+        stage = "login_email_host";
         if (!allowedLoginUrl(page.url(), env.ALLOWED_LOGIN_HOSTS || "")) {
           throw new Error("Login navigation left trusted provider host");
         }
+        stage = "login_email_fill";
         await emailField.fill(body.email, { timeout: selectorTimeout });
         stage = "login_password_field";
         const passwordField = await firstVisible(s => page.locator(s).first(), PASSWORD_SELECTORS, selectorTimeout);
+        stage = "login_password_host";
         if (!allowedLoginUrl(page.url(), env.ALLOWED_LOGIN_HOSTS || "")) {
           throw new Error("Login navigation left trusted provider host");
         }
+        stage = "login_password_fill";
         await passwordField.fill(body.password, { timeout: selectorTimeout });
         stage = "login_submit";
         const loginButton = await firstVisible(s => page.locator(s).first(), LOGIN_BUTTON_SELECTORS, selectorTimeout);

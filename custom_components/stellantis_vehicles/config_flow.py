@@ -155,6 +155,7 @@ class StellantisVehiclesConfigFlow(ConfigFlow, domain=DOMAIN):
 
         await self.init_translations()
         self.stellantis = StellantisOauth(self.hass)
+        self.stellantis._flow_owned_session = True
         self.stellantis.set_mobile_app(self.data[FIELD_MOBILE_APP], self.data[FIELD_COUNTRY_CODE])
 
         if user_input[FIELD_OAUTH_MANUAL_MODE]:

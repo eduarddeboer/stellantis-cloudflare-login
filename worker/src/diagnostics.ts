@@ -7,7 +7,13 @@ export type LoginStage =
   | "browser_page"
   | "login_navigation"
   | "login_email_field"
+  | "login_email_host"
+  | "login_email_fill"
   | "login_password_field"
+  | "login_password_host"
+  | "login_password_fill"
+  | "login_email_readiness"
+  | "login_password_readiness"
   | "login_submit"
   | "consent_submit"
   | "oauth_callback";
@@ -22,7 +28,8 @@ export function safeFailureKind(error: unknown): FailureKind {
       lower.includes("rate limit")) {
     return "browser_limit";
   }
-  if (lower.includes("timeout") || lower.includes("timed out")) return "timeout";
+  if ((error instanceof Error && error.name === "TimeoutError") ||
+      lower.includes("timeout") || lower.includes("timed out")) return "timeout";
   return "browser_error";
 }
 
