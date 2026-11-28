@@ -325,8 +325,8 @@ export default {
         stage = "login_email_field";
         const emailField = await firstVisible(s => page.locator(s).first(), EMAIL_SELECTORS, selectorTimeout);
         stage = "login_email_host";
-        const emailHost = loginHostObservation(page.url(), env.ALLOWED_LOGIN_HOSTS || "");
-        if (!emailHost.allowed) {
+        if (!allowedLoginUrl(page.url(), env.ALLOWED_LOGIN_HOSTS || "")) {
+          const emailHost = loginHostObservation(page.url(), env.ALLOWED_LOGIN_HOSTS || "");
           console.warn("Worker login host rejected", stage, emailHost.category);
           throw new Error("Login navigation left trusted provider host");
         }
@@ -335,8 +335,8 @@ export default {
         stage = "login_password_field";
         const passwordField = await firstVisible(s => page.locator(s).first(), PASSWORD_SELECTORS, selectorTimeout);
         stage = "login_password_host";
-        const passwordHost = loginHostObservation(page.url(), env.ALLOWED_LOGIN_HOSTS || "");
-        if (!passwordHost.allowed) {
+        if (!allowedLoginUrl(page.url(), env.ALLOWED_LOGIN_HOSTS || "")) {
+          const passwordHost = loginHostObservation(page.url(), env.ALLOWED_LOGIN_HOSTS || "");
           console.warn("Worker login host rejected", stage, passwordHost.category);
           throw new Error("Login navigation left trusted provider host");
         }
