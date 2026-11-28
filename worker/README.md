@@ -24,7 +24,7 @@ npx wrangler secret put API_KEY --env staging
 npx wrangler deploy --env staging
 ```
 
-The staging deployment is **explicit**; no CI workflow deploys a Worker. `wrangler.toml` has a separate staging environment and a verified MyPeugeot NL hostname from the earlier test. Verify the OAuth URL/hostname of your own app before extending the allowlist. Confirm the output `*.workers.dev` hostname is in **your** account before entering credentials or an API key in Home Assistant.
+The staging deployment is **explicit**; no CI workflow deploys a Worker. `wrangler.toml` has a separate staging environment and two exact MyPeugeot NL hostnames observed in the credential-free staging browser on 2026-11-28: `idpcvs.peugeot.com` (OAuth entry) and `id-dcr.peugeot.com` (login form). Verify the OAuth URL/hostname of your own app before extending the allowlist. Confirm the output `*.workers.dev` hostname is in **your** account before entering credentials or an API key in Home Assistant.
 
 ## Confirm the exact staging Worker identity before testing
 

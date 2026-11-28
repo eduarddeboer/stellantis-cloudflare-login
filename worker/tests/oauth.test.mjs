@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { extractAuthorizationCode, allowedLoginUrl, allowedAuthorizeUrl, loginHostObservation } from "../src/oauth.ts";
 
 test("extracts callback code and decodes query parameters", () => {
@@ -97,4 +98,16 @@ test("host diagnostics identify known categories without relaxing policy or expo
   assert.deepEqual(loginHostObservation("https://id-dcr.peugeot.com/login", allowed+",id-dcr.peugeot.com"), {category:"peugeot_identity",allowed:true});
   assert.deepEqual(loginHostObservation("http://idpcvs.peugeot.com/login", allowed), {category:"peugeot_entry",allowed:false});
   assert.deepEqual(loginHostObservation("https://idpcvs.peugeot.com.evil.test/?secret=x", allowed), {category:"other",allowed:false});
+});
+
+test("staging permits only the observed Peugeot entry and identity hosts over HTTPS", () => {
+  const config = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
+  const staging = config.split("[env.staging.vars]")[1].split("\n[")[0];
+  const hosts = staging.match(/^ALLOWED_LOGIN_HOSTS = "([^"]+)"$/m)?.[1];
+  assert.equal(hosts, "idpcvs.peugeot.com,id-dcr.peugeot.com");
+  assert.equal(allowedAuthorizeUrl(validAuthorize.href, hosts), true);
+  assert.equal(allowedLoginUrl("https://id-dcr.peugeot.com/login", hosts), true);
+  for (const url of ["http://id-dcr.peugeot.com/login", "https://id-dcr.peugeot.com.evil.test/", "https://id-dcr.peugeot.com:8443/", "https://id-dcr.peugeot.com@evil.test/", "https://my.peugeot.com/", "https://sub.id-dcr.peugeot.com/"]) {
+    assert.equal(allowedLoginUrl(url, hosts), false);
+  }
 });

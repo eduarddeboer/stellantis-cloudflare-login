@@ -25,9 +25,10 @@ workers_dev = true
 [env.staging.browser]
 binding = "BROWSER"
 
-# Verified exact MyPeugeot NL OAuth hostname used by the earlier staging test.
+# Exact MyPeugeot NL entry and identity hosts observed in the credential-free
+# staging browser checkpoints on 2026-11-28. No wildcard or other brand hosts.
 [env.staging.vars]
-ALLOWED_LOGIN_HOSTS = "idpcvs.peugeot.com"
+ALLOWED_LOGIN_HOSTS = "idpcvs.peugeot.com,id-dcr.peugeot.com"
 
 # Wrangler environment bindings are not inherited from the default environment.
 [[env.staging.ratelimits]]
