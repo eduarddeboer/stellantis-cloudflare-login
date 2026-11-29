@@ -133,6 +133,15 @@ def _scrub_substrings(value: Any, secrets: list[str]) -> Any:
     return value
 
 
+def _safe_exception_category(error: BaseException | None) -> str | None:
+    if error is None:
+        return None
+    if isinstance(error, TimeoutError):
+        return "timeout"
+    # Fixed vocabulary only, not arbitrary exception class names or text.
+    return "update_failed"
+
+
 def _coordinator_diagnostics(
     coordinator: StellantisVehicleCoordinator,
 ) -> dict[str, Any]:
@@ -163,14 +172,9 @@ def _coordinator_diagnostics(
             else None
         ),
         "last_update_success": coordinator.last_update_success,
-        # Error of the last failed refresh - the first thing to check for
-        # "entities unavailable". Truncated; a token in an API URL is only
-        # masked here when the user has anonymized logs enabled.
-        "last_exception": (
-            repr(coordinator.last_exception)[:500]
-            if coordinator.last_exception is not None
-            else None
-        ),
+        # Never export exception messages or repr: URLs, headers and provider
+        # response text can contain credentials even when logs are anonymized.
+        "last_exception": _safe_exception_category(coordinator.last_exception),
         "empty_status_count": coordinator._empty_status_count,  # noqa: SLF001
         "vehicle_removed": coordinator._vehicle_removed,  # noqa: SLF001
         "disabled_commands": coordinator._disabled_commands,  # noqa: SLF001

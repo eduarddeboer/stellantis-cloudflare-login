@@ -111,3 +111,12 @@ test("staging permits only the observed Peugeot entry and identity hosts over HT
     assert.equal(allowedLoginUrl(url, hosts), false);
   }
 });
+
+
+test("callback must match the original app and exact culture path", () => {
+  const expected = "mymap://oauth2redirect/nl-NL";
+  assert.equal(extractAuthorizationCode(expected + "?code=synthetic", expected), "synthetic");
+  for (const bad of ["mymacsdk://oauth2redirect/nl-NL?code=x", "mymap://oauth2redirect/fr-FR?code=x", "mymap://oauth2redirect/nl-NL/other?code=x", "mymap://oauth2redirect/nl-NL?code=x&error=denied", "mymap://oauth2redirect/nl-NL?code=x#fragment"]) {
+    assert.equal(extractAuthorizationCode(bad, expected), null);
+  }
+});

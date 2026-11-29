@@ -33,6 +33,8 @@ class ReleasePackageTests(unittest.TestCase):
                 self.assertIn("__init__.py", names)
                 self.assertIn("manifest.json", names)
                 self.assertIn("worker_oauth_client.py", names)
+                self.assertEqual(archive.read("LICENSE"), (ROOT / "LICENSE").read_bytes())
+                self.assertEqual(archive.read("LICENSE-UPSTREAM-MIT"), (ROOT / "LICENSE-UPSTREAM-MIT").read_bytes())
                 self.assertIn("translations/nl.json", names)
                 self.assertNotIn("custom_components/stellantis_vehicles/manifest.json", names)
                 self.assertFalse(any(name.startswith("worker/") for name in names))

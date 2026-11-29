@@ -8,11 +8,18 @@ const PSA_CALLBACK_SCHEMES = new Set([
 ]);
 
 /** Extract OAuth code only from registered PSA mobile app callbacks. */
-export function extractAuthorizationCode(rawUrl: string): string | null {
+export function extractAuthorizationCode(rawUrl: string, expectedCallback?: string): string | null {
   try {
     const parsed = new URL(rawUrl);
     if (!PSA_CALLBACK_SCHEMES.has(parsed.protocol.toLowerCase())) return null;
     if (parsed.hostname.toLowerCase() !== "oauth2redirect" || parsed.username || parsed.password || parsed.port) return null;
+    if (parsed.hash || parsed.searchParams.has("error")) return null;
+    if (expectedCallback !== undefined) {
+      const expected = new URL(expectedCallback);
+      if (parsed.protocol !== expected.protocol || parsed.hostname !== expected.hostname ||
+          parsed.pathname !== expected.pathname || expected.search || expected.hash ||
+          expected.username || expected.password || expected.port) return null;
+    }
     const values = parsed.searchParams.getAll("code");
     if (values.length !== 1 || !values[0] || values[0].length > 4096) return null;
     return values[0];

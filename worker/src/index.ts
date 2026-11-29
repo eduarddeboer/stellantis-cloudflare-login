@@ -308,12 +308,18 @@ export default {
         const selectorTimeout = boundedTimeout(body.timeout_input);
         let resolveCode!: (code: string) => void;
         const captured = new Promise<string>(resolve => { resolveCode = resolve; });
-        const observe = (url: string) => {
-          const code = extractAuthorizationCode(url);
-          if (code) resolveCode(code);
+        const expectedCallback = target.searchParams.get("redirect_uri")!;
+        let callbackArmed = false;
+        const observe = (req: { url(): string; isNavigationRequest(): boolean; frame(): unknown }) => {
+          if (!callbackArmed) return;
+          try {
+            if (!req.isNavigationRequest() || req.frame() !== page.mainFrame()) return;
+            const code = extractAuthorizationCode(req.url(), expectedCallback);
+            if (code) resolveCode(code);
+          } catch { /* A detached or unknown frame is not a trusted callback. */ }
         };
-        page.on("request", req => observe(req.url()));
-        page.on("requestfailed", req => observe(req.url()));
+        page.on("request", observe);
+        page.on("requestfailed", observe);
         stage = "login_navigation";
         await page.goto(target.href, { waitUntil: "domcontentloaded", timeout: navigationTimeout });
         // Followed redirects must never move the top-level login page off the
@@ -344,7 +350,17 @@ export default {
         await passwordField.fill(body.password, { timeout: selectorTimeout });
         stage = "login_submit";
         const loginButton = await firstVisible(s => page.locator(s).first(), LOGIN_BUTTON_SELECTORS, selectorTimeout);
-        await loginButton.click({ timeout: selectorTimeout });
+        if (!allowedLoginUrl(page.url(), env.ALLOWED_LOGIN_HOSTS || "")) {
+          throw new Error("Login navigation left trusted provider host");
+        }
+        callbackArmed = true;
+        try {
+          await loginButton.click({ timeout: selectorTimeout });
+        } catch (error) {
+          const code = await codeWithin(captured, 1500);
+          if (code) return reply({ code });
+          throw error;
+        }
         // Some existing accounts redirect directly to the callback.
         const immediateCode = await codeWithin(captured, 2500);
         if (immediateCode) return reply({ code: immediateCode });
@@ -354,18 +370,33 @@ export default {
           const consentButton = await firstVisible(
             s => page.locator(s).first(), CONSENT_BUTTON_SELECTORS, selectorTimeout,
           );
+          if (!allowedLoginUrl(page.url(), env.ALLOWED_LOGIN_HOSTS || "")) {
+            throw new Error("Login navigation left trusted provider host");
+          }
           await consentButton.click({ timeout: selectorTimeout });
         } catch (error) {
+          const alreadyCaptured = await codeWithin(captured, 1500);
+          if (alreadyCaptured) return reply({ code: alreadyCaptured });
+          if (!allowedLoginUrl(page.url(), env.ALLOWED_LOGIN_HOSTS || "")) throw error;
           // On some Peugeot consent pages the form is present but its button
           // is not visible to Playwright. Restrict fallback to known OAuth forms.
-          const submitted = await page.evaluate(() => {
+          const submitted = await page.evaluate((allowedHosts) => {
+            const trusted = (raw: string) => {
+              try {
+                const url = new URL(raw);
+                return url.protocol === "https:" && !url.username && !url.password &&
+                  (!url.port || url.port === "443") &&
+                  allowedHosts.split(",").map(host => host.trim().toLowerCase()).includes(url.hostname.toLowerCase());
+              } catch { return false; }
+            };
+            if (!trusted(location.href)) return false;
             const form = document.querySelector<HTMLFormElement>(
               '#cvs_from, #cvs_form, form[action*="/oauth2/authorize"]',
             );
-            if (!form) return false;
+            if (!form || !trusted(form.action)) return false;
             form.requestSubmit();
             return true;
-          });
+          }, env.ALLOWED_LOGIN_HOSTS || "");
           if (!submitted) {
             const code = await codeWithin(captured, 1500);
             if (code) return reply({ code });

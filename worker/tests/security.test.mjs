@@ -108,3 +108,28 @@ test("Wrangler binds isolated login quotas for default and staging", () => {
   assert.equal((wrangler.match(/limit = 3/g) || []).length, 2);
   assert.equal((wrangler.match(/period = 60/g) || []).length, 2);
 });
+
+
+test("callback capture is armed only at submission and restricted to main-frame navigation", () => {
+  const code = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
+  const begin = code.indexOf("let callbackArmed = false;");
+  const arm = code.indexOf("callbackArmed = true;", begin);
+  const submit = code.indexOf("await loginButton.click(", arm);
+  assert.ok(begin > 0 && arm > begin && submit > arm);
+  const observer = code.slice(begin, arm);
+  assert.ok(observer.includes("if (!callbackArmed) return;"));
+  assert.ok(observer.includes("!req.isNavigationRequest() || req.frame() !== page.mainFrame()"));
+  assert.ok(observer.includes("extractAuthorizationCode(req.url(), expectedCallback)"));
+});
+
+test("login and consent submissions retain exact-host checks", () => {
+  const code = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
+  for (const control of ["loginButton", "consentButton"]) {
+    const found = code.indexOf("const " + control + " = await firstVisible");
+    const click = code.indexOf("await " + control + ".click", found);
+    assert.ok(found > 0 && click > found);
+    assert.ok(code.slice(found, click).includes("if (!allowedLoginUrl(page.url(), env.ALLOWED_LOGIN_HOSTS"));
+  }
+  assert.ok(code.includes("if (!trusted(location.href)) return false;"));
+  assert.ok(code.includes("if (!form || !trusted(form.action)) return false;"));
+});

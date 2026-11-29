@@ -171,3 +171,7 @@ credentials.
 The `[[ratelimits]]` and `[[env.staging.ratelimits]]` bindings in `wrangler.toml` are environment-specific, with different namespace IDs. If you already use either namespace ID within the same Cloudflare account, choose your own distinct positive-integer IDs. Never remove a rate-limit binding without also changing the login policy; an unbound login intentionally responds HTTP 503. Any production deployment still needs isolated end-to-end and rollback acceptance.
 
 **Never run real account logins in GitHub Actions or publish logs containing email/password, codes, tokens, cookies or OAuth URLs with query parameters.**
+
+### Beta.5 trust-boundary update
+
+Login and consent controls receive an additional exact HTTPS host check before submission; the consent fallback also checks the actual document URL and form action. Callback capture is armed only for the login submission and restricted to main-frame navigation matching the requested callback scheme, hostname and path. These checks do not add provider OAuth state/PKCE support. Live staging acceptance is required again for beta.5.

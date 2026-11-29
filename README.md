@@ -4,12 +4,16 @@
 
 This is an unofficial community project comprising:
 
-- `custom_components/stellantis_vehicles/` — the Stellantis Vehicles Home Assistant integration, based on upstream 2026.10.3, maintained here as **2026.10.3-beta.3**.
+- `custom_components/stellantis_vehicles/` — the Stellantis Vehicles Home Assistant integration, based on upstream 2026.10.3, maintained here as **2026.10.3-beta.5 (development candidate)**.
 - `worker/` — source of the Cloudflare Browser Rendering Worker. **Each user deploys and owns their own Worker** and keeps their credentials and API key outside GitHub.
 
 The Worker requests an OAuth *authorization code*. Home Assistant remains the owner of token exchange, token refresh and vehicle data access. The project is not affiliated with Stellantis, Peugeot, Cloudflare, Home Assistant, or upstream authors.
 
-## Acceptance status (17 November 2026)
+## Current acceptance status (29 November 2026)
+
+Beta.4 on `9443bef` passed live MyPeugeot NL authentication, token exchange, vehicle data, restart persistence and automatic recovery of an expired token after VM downtime. The regular HA integration remained authenticated in the observed coexistence test. Scheduled refresh under uninterrupted operation remains open. Beta.5 adds targeted security hardening; its runtime has not yet been accepted. See [PR #1](https://github.com/eduarddeboer/stellantis-cloudflare-login/pull/1). Browser-only setup and Workers Free acceptance are separate RC2 goals in issue #2. No public release or production support is claimed.
+
+## Historical acceptance status (17 November 2026)
 
 This fork is **not production-ready**. Verified results to date:
 
