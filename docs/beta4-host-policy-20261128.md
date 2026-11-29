@@ -1,0 +1,3 @@
+# Beta.4 follow-up: host policy diagnosis
+
+HA lab reported HTTP 502, stage login_email_host, reason browser_error on 2026-11-28 17:10:35 CET, after a successful credential-free form readiness check. The current staging allowlist is idpcvs.peugeot.com only. The stage isolates the pre-fill host check; a redirect to id-dcr.peugeot.com is a hypothesis, not yet observed. Add credential-free host-policy checkpoints and fixed category logging without changing the allowlist. A detected but rejected form returns HTTP 502 and the diagnostic exits nonzero. Do not retry with account credentials before the host policy has been checked. No HA package change in this Worker-only correction, no production deployment or release.

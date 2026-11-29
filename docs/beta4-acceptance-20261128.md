@@ -1,0 +1,7 @@
+# Beta.4 correction after live lab failure (2026-11-28)
+
+Observed on beta.3 / commit 041984efdfb9a90730fbe7e238b0c02e7338d0df: credential-free staging form detection passed; two HA lab OAuth attempts failed. Tail evidence: `Worker login failed login_email_field browser_error`. The HA log also contained an unclosed client session warning. No evidence of a successful provider login or token exchange. The Worker invocation was reached, so an inbound User-Agent block is not the explanation for the observed invocation.
+
+Beta.4 separates locator, host and fill stages for email/password, retains a sanitized timeout/rate-limit category, reports input readiness from credential-free inspection, logs allowlisted Worker failure categories in HA, and makes the one-shot Worker HTTP session scoped to the request. Temporary config-flow provider requests close their session after the request. Runtime session ownership, host checks, rate limiter and selectors remain unchanged. No new provider bypass or automatic login retry.
+
+These changes improve diagnosis and session cleanup; they do not establish the cause of the provider/browser failure or guarantee that live login now works. Local preflight, staging-only deployment, credential-free readiness check and HA lab installation must pass before another single controlled authentication attempt. Monitor production account separately. RC1 remains blocked; no release, tag, main merge or production deployment.

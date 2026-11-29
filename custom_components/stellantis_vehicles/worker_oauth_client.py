@@ -7,12 +7,37 @@ are supported in this experimental beta; custom domains are intentionally off.
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 from urllib.parse import urlsplit
 
 
 class WorkerOAuthError(Exception):
     """Only fixed non-sensitive errors are emitted from this module."""
+
+
+class WorkerOAuthKeyRejected(WorkerOAuthError):
+    """The authenticated Worker endpoint returned HTTP 401."""
+
+
+_LOGGER = logging.getLogger(__name__)
+_SAFE_STAGES = frozenset({
+    "browser_launch", "browser_context", "browser_page", "login_navigation",
+    "login_email_field", "login_email_host", "login_email_fill", "login_email_readiness",
+    "login_password_field", "login_password_host", "login_password_fill", "login_password_readiness",
+    "login_submit", "consent_submit", "oauth_callback",
+})
+_SAFE_REASONS = frozenset({"browser_limit", "timeout", "browser_error"})
+
+
+def safe_worker_failure(status: int, payload: object) -> str:
+    """Only fixed vocabulary; never include an arbitrary Worker response."""
+    label = f"HTTP {status}" if status in (400, 401, 403, 429, 500, 502, 503, 504) else "unexpected HTTP status"
+    if status == 502 and isinstance(payload, dict):
+        stage, reason = payload.get("stage"), payload.get("reason")
+        if isinstance(stage, str) and stage in _SAFE_STAGES and isinstance(reason, str) and reason in _SAFE_REASONS:
+            label += f"; stage={stage}; reason={reason}"
+    return label
 
 
 _LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
@@ -84,10 +109,18 @@ async def get_code_from_worker(
                 allow_redirects=False,
             ) as response:
                 if response.status == 401:
-                    raise WorkerOAuthError("Worker API key rejected (HTTP 401)")
+                    _LOGGER.warning("Worker OAuth request failed: HTTP 401")
+                    raise WorkerOAuthKeyRejected("Worker API key rejected (HTTP 401)")
                 if response.status != 200:
-                    # Do not echo arbitrary response status, body, URL or headers.
-                    raise WorkerOAuthError("Worker authentication request failed")
+                    payload = None
+                    if response.status == 502:
+                        try:
+                            payload = await response.json()
+                        except Exception:
+                            pass
+                    detail = safe_worker_failure(response.status, payload)
+                    _LOGGER.warning("Worker OAuth request failed: %s", detail)
+                    raise WorkerOAuthError("Worker authentication request failed: " + detail)
                 data = await response.json()
                 if not isinstance(data, dict):
                     raise WorkerOAuthError("Invalid OAuth Worker response")
@@ -97,5 +130,9 @@ async def get_code_from_worker(
                 return code
     except WorkerOAuthError:
         raise
+    except asyncio.TimeoutError:
+        _LOGGER.warning("Worker OAuth request timed out")
+        raise WorkerOAuthError("OAuth Worker communication timed out") from None
     except Exception:
+        _LOGGER.warning("Worker OAuth communication or response failed")
         raise WorkerOAuthError("OAuth Worker communication failed") from None
