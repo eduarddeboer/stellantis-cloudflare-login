@@ -114,7 +114,13 @@ export default {
           "email" in body || "password" in body) {
         return failure("Expected login URL only", 400);
       }
-      return reply({ allowed: allowedLoginUrl(body.url, env.ALLOWED_LOGIN_HOSTS || "") });
+      return reply({
+        allowed: allowedAuthorizeUrl(body.url, env.ALLOWED_LOGIN_HOSTS || ""),
+        bindings: {
+          browser: Boolean(env.BROWSER),
+          rate_limiter: typeof env.LOGIN_RATE_LIMITER?.limit === "function",
+        },
+      });
     }
     // Credentials-free inspection of the *public* Peugeot login page.
     // This uses Browser Run but never submits a login or handles a password.

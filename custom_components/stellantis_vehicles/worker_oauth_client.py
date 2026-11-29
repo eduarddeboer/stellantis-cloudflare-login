@@ -136,3 +136,78 @@ async def get_code_from_worker(
     except Exception:
         _LOGGER.warning("Worker OAuth communication or response failed")
         raise WorkerOAuthError("OAuth Worker communication failed") from None
+
+
+class WorkerPreflightError(WorkerOAuthError):
+    """Fixed, non-sensitive translation key for setup failures."""
+
+
+def valid_worker_key(api_key: object) -> bool:
+    return (isinstance(api_key, str) and 24 <= len(api_key) <= 2048
+            and not any(c.isspace() for c in api_key))
+
+
+async def check_worker_setup(session, *, worker_url: str, api_key: str,
+                             authorize_url: str, confirmed: bool) -> None:
+    """Check own Worker without vehicle credentials, redirects or raw error text."""
+    endpoint = normalized_worker_url(worker_url)
+    if endpoint is None:
+        raise WorkerPreflightError("invalid_worker_url")
+    if confirmed is not True:
+        raise WorkerPreflightError("worker_owner_confirmation_required")
+    if not valid_worker_key(api_key):
+        raise WorkerPreflightError("worker_key_required")
+    headers = {"Authorization": "Bearer " + api_key, "Accept": "application/json",
+               "User-Agent": "stellantis-ha-setup/1.0"}
+
+    async def request(path):
+        async with session.post(endpoint + path, json={"url": authorize_url},
+                                headers=headers, allow_redirects=False) as response:
+            if response.status == 401:
+                raise WorkerPreflightError("worker_key_rejected")
+            if response.status == 429:
+                raise WorkerPreflightError("worker_setup_quota")
+            if response.status == 403:
+                raise WorkerPreflightError("worker_setup_blocked")
+            if response.status not in (200, 502):
+                raise WorkerPreflightError("worker_setup_failed")
+            payload = await response.json()
+            if not isinstance(payload, dict):
+                raise WorkerPreflightError("worker_setup_failed")
+            if response.status == 502:
+                if payload.get("reason") == "browser_limit":
+                    raise WorkerPreflightError("worker_setup_quota")
+                if payload.get("status") == "host_policy_blocked":
+                    raise WorkerPreflightError("worker_setup_host")
+                raise WorkerPreflightError("worker_setup_browser")
+            return payload
+
+    try:
+        async with asyncio.timeout(110):
+            config = await request("validate")
+            if config.get("allowed") is not True:
+                raise WorkerPreflightError("worker_setup_host")
+            bindings = config.get("bindings")
+            if not isinstance(bindings, dict):
+                raise WorkerPreflightError("worker_setup_version")
+            if bindings.get("browser") is not True or bindings.get("rate_limiter") is not True:
+                raise WorkerPreflightError("worker_setup_bindings")
+            report = await request("login-page-check")
+            if report.get("status") != "ok" or report.get("login_form") is not True:
+                raise WorkerPreflightError("worker_setup_browser")
+            policy = report.get("host_policy")
+            if not isinstance(policy, dict) or not all(
+                isinstance(policy.get(k), dict) and policy[k].get("allowed") is True
+                for k in ("navigation", "email", "password", "submit")
+            ):
+                raise WorkerPreflightError("worker_setup_host")
+            readiness = report.get("input_readiness")
+            if not isinstance(readiness, dict) or not all(
+                readiness.get(k) is True for k in
+                ("email_enabled", "email_editable", "password_enabled", "password_editable")
+            ):
+                raise WorkerPreflightError("worker_setup_browser")
+    except WorkerPreflightError:
+        raise
+    except Exception:
+        raise WorkerPreflightError("worker_setup_failed") from None
