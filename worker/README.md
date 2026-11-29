@@ -175,3 +175,7 @@ The `[[ratelimits]]` and `[[env.staging.ratelimits]]` bindings in `wrangler.toml
 ### Beta.5 trust-boundary update
 
 Login and consent controls receive an additional exact HTTPS host check before submission; the consent fallback also checks the actual document URL and form action. Callback capture is armed only for the login submission and restricted to main-frame navigation matching the requested callback scheme, hostname and path. These checks do not add provider OAuth state/PKCE support. Live staging acceptance is required again for beta.5.
+
+## RC2 browser-only deployment prototype (not accepted)
+
+See [the prototype checklist](../docs/rc2-browser-setup.md) in the canonical repository. The default environment now includes the exact tested MyPeugeot NL hosts, Browser Run and login rate-limit bindings. The empty `.dev.vars.example` declares a required private API key for the Cloudflare deploy wizard; generate it yourself. The Worker folder is self-contained, including licenses and secret ignore rules, because Cloudflare may clone only this folder. The release link must target a reviewed immutable revision and be tested in the wizard before publishing. Automatic binding provisioning, Free CPU/browser budgets and the HA onboarding UI are not yet accepted. No production deployment is authorized by this prototype.

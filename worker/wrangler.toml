@@ -18,6 +18,10 @@ namespace_id = "12617101"
 limit = 3
 period = 60
 
+# Browser deployment defaults: only the observed MyPeugeot NL provider hosts.
+[vars]
+ALLOWED_LOGIN_HOSTS = "idpcvs.peugeot.com,id-dcr.peugeot.com"
+
 # Account-isolated test deployment. No production deploy from CI.
 [env.staging]
 workers_dev = true

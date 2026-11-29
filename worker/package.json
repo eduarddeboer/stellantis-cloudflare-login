@@ -16,5 +16,21 @@
     "@cloudflare/workers-types": "^5.20260917.1",
     "typescript": "^5.6.3",
     "wrangler": "^4.0.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "API_KEY": {
+        "description": "Generate a unique random password of at least 32 characters in your password manager. Keep it private; use the same value in Home Assistant. Never accept a shared or example key."
+      },
+      "ALLOWED_LOGIN_HOSTS": {
+        "description": "Exact verified MyPeugeot NL hosts. Do not add wildcards or unverified hosts."
+      },
+      "BROWSER": {
+        "description": "Browser Run is required only when obtaining an OAuth code."
+      },
+      "LOGIN_RATE_LIMITER": {
+        "description": "Required login admission limiter. Do not remove this binding."
+      }
+    }
   }
 }
