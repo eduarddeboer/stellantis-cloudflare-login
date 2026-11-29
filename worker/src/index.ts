@@ -111,7 +111,7 @@ export default {
     if (pathname === "/validate") {
       if (!body || typeof body !== "object" || Array.isArray(body) ||
           typeof body.url !== "string" || !body.url || body.url.length > 8192 ||
-          "email" in body || "password" in body) {
+          Object.keys(body).length !== 1) {
         return failure("Expected login URL only", 400);
       }
       return reply({

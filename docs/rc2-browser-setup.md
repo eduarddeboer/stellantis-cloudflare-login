@@ -13,7 +13,7 @@ Cloudflare documents a deploy URL of the form https://deploy.workers.cloudflare.
 1. Use your own Cloudflare account and a GitHub/GitLab account. Open the reviewed Deploy to Cloudflare link; sign in and authorize only the required repository access. The wizard creates a repository you own, not a shared login service.
 2. Choose a distinct Worker name, preferably stellantis-login-rc2-test during acceptance, and a private repository where available. Create a unique random API key of at least 32 characters in your password manager. Enter it as the API_KEY secret, not a plain variable. Do not enter Peugeot credentials in Cloudflare. Stay on Free if testing Free; stop if asked to upgrade.
 3. Confirm build/deployment success, the exact source, both required bindings, two provider hosts, and your own workers.dev URL in the dashboard. If bindings or secret are missing, stop and record the error without sensitive values. No workaround that weakens access control.
-4. Install a published, checksum-verified RC2 prerelease in an isolated HA lab when available. Select your app/country and Cloudflare method. The intended HA preflight validates ownership confirmation, API key, allowed hosts and public login form before asking for vehicle credentials. This UI is a subsequent implementation step, not present in this prototype.
+4. Install a published, checksum-verified RC2 prerelease in an isolated HA lab when available. Select your app/country and Cloudflare method. The intended HA preflight validates ownership confirmation, API key, allowed hosts and public login form before asking for vehicle credentials. This UI is implemented in RC2 dev1, but not yet live accepted.
 5. Check vehicle data and session persistence. Manual OAuth remains a fallback. Your cloned Worker is not silently updated from upstream; upgrades require review.
 
 ## Free acceptance
@@ -25,8 +25,13 @@ Use a genuinely Free Cloudflare account, not an existing Paid account with unuse
 - [ ] Local default and staging dry-runs, test suite, secret-ignore and self-contained source checks.
 - [ ] Verify immutable URL handling in actual deploy wizard, with isolated Worker name and no real account credentials.
 - [ ] Verify private secret and both required bindings; confirm no accidental existing service change.
-- [ ] Implement HA two-step setup and authenticated preflight using existing endpoints, without a new token owner.
+- [x] Implement HA two-step setup and authenticated preflight using existing endpoints, without a new token owner.
+- [ ] Run offline regressions and verify the actual HA UI, including manual fallback and old saved-key reuse.
 - [ ] Real Free plan end-to-end acceptance, novice usability and Marketplace/rollback acceptance.
 - [ ] Close RC1 release gates separately before publishing RC2.
 
 References: https://developers.cloudflare.com/workers/platform/deploy-buttons/ ; https://developers.cloudflare.com/browser-run/limits/ ; https://developers.cloudflare.com/workers/platform/limits/ .
+
+## RC2 dev1 — implementation status
+
+Two separate HA forms: own Worker setup (URL, key, consent), then credentials only after authenticated `/validate` (strict authorize policy and binding presence) and `/login-page-check` (host checkpoints and input readiness). No vehicle credentials in preflight, no redirects, no secret defaults, no auto-retry, no new token owner. Old RC1 Workers must be updated before RC2 remote setup; manual OAuth remains available in both forms. A conservative 20-second per-flow cooldown after each browser attempt handles the Free launch interval, not account-wide concurrency or CPU limits. Dutch and English setup text; other locales use English for new text with preserved localized labels where present. The actual wizard, HA UI, Free plan and end-to-end login are not accepted yet. RC1 source and existing live deployments remain unchanged. Local suite must pass before this dev build is deployed.

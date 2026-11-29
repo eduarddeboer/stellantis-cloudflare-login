@@ -62,8 +62,9 @@ OAUTH_MANUAL_SCHEMA = vol.Schema({
 })
 
 def OAUTH_WORKER_SCHEMA(default_oauth_code_url=None):
-    worker_url = (vol.Required(FIELD_OAUTH_CODE_URL, default=default_oauth_code_url)
-                  if default_oauth_code_url else vol.Required(FIELD_OAUTH_CODE_URL))
+    # Optional at schema level so manual OAuth can be selected without dummy input.
+    # The remote setup method validates URL, key and ownership before any HTTP call.
+    worker_url = vol.Optional(FIELD_OAUTH_CODE_URL, default=default_oauth_code_url or "")
     return vol.Schema({
         worker_url: str,
         vol.Optional(FIELD_OAUTH_WORKER_API_KEY): selector({"text": {"type": "password", "autocomplete": "off"}}),
@@ -73,11 +74,10 @@ def OAUTH_WORKER_SCHEMA(default_oauth_code_url=None):
 
 
 def OAUTH_REMOTE_SCHEMA(default_email=None):
-    email_field = (vol.Required(CONF_EMAIL, default=default_email)
-                   if default_email else vol.Required(CONF_EMAIL))
+    email_field = vol.Optional(CONF_EMAIL, default=default_email or "")
     return vol.Schema({
         email_field: str,
-        vol.Required(CONF_PASSWORD): selector({"text": {"type": "password", "autocomplete": "off"}}),
+        vol.Optional(CONF_PASSWORD): selector({"text": {"type": "password", "autocomplete": "off"}}),
         vol.Optional(FIELD_OAUTH_MANUAL_MODE, default=False): bool,
     })
 
@@ -234,6 +234,11 @@ class StellantisVehiclesConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input.get(FIELD_OAUTH_MANUAL_MODE):
             self._verified_worker = None
             return await self.async_step_oauth_manual()
+        if not user_input.get(CONF_EMAIL) or not user_input.get(CONF_PASSWORD):
+            return self.async_show_form(
+                step_id="oauth_remote", data_schema=OAUTH_REMOTE_SCHEMA(user_input.get(CONF_EMAIL)),
+                errors={"base": "worker_login_required"},
+            )
         worker_url, worker_key = self._verified_worker
         try:
             await asyncio.sleep(max(0, self._worker_browser_ready_at - monotonic()))

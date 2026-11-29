@@ -140,7 +140,8 @@ class ControlOwnershipTests(unittest.TestCase):
         constants = (ROOT / "custom_components/stellantis_vehicles/const.py").read_text(encoding="utf-8")
         self.assertNotIn("onrender.com", constants)
         flow = (ROOT / "custom_components/stellantis_vehicles/config_flow.py").read_text(encoding="utf-8")
-        self.assertIn("vol.Required(FIELD_OAUTH_CODE_URL)", flow)
+        self.assertIn("vol.Optional(FIELD_OAUTH_CODE_URL, default=default_oauth_code_url or", flow)
+        self.assertIn("worker_url = normalized_worker_url(selected_url)", flow)
 
     def test_all_localized_remote_forms_require_owned_worker(self):
         import json
@@ -148,9 +149,11 @@ class ControlOwnershipTests(unittest.TestCase):
         for file in translations.glob("*.json"):
             data = json.loads(file.read_text(encoding="utf-8"))
             remote = data.get("config", {}).get("step", {}).get("oauth_worker")
-            if remote is None:
-                continue
             with self.subTest(locale=file.stem):
+                self.assertIsNotNone(remote)
+                self.assertEqual(set(remote["data"]), {"oauth_code_url", "oauth_worker_api_key", "oauth_worker_trust_confirm", "oauth_manual_mode"})
+                credentials = data["config"]["step"]["oauth_remote"]["data"]
+                self.assertEqual(set(credentials), {"email", "password", "oauth_manual_mode"})
                 self.assertNotIn("oauth_remote_link", remote.get("description", ""))
                 self.assertIn("oauth_code_url", remote.get("data", {}))
 
@@ -288,6 +291,19 @@ class ConfigFlowReauthTests(unittest.IsolatedAsyncioTestCase):
         result = await self.flow.async_step_oauth_worker({"oauth_manual_mode": True})
         self.assertEqual(result, {"result": "manual"})
         self.preflight.assert_not_called()
+
+    async def test_manual_fallback_from_credentials_without_dummy_values(self):
+        await self.flow.async_step_oauth_worker(self.values())
+        result = await self.flow.async_step_oauth_remote({"oauth_manual_mode": True})
+        self.assertEqual(result, {"result": "manual"})
+        self.flow.stellantis.get_oauth_code.assert_not_called()
+        self.assertIsNone(self.flow._verified_worker)
+
+    async def test_missing_login_values_do_not_contact_worker(self):
+        await self.flow.async_step_oauth_worker(self.values())
+        result = await self.flow.async_step_oauth_remote({"email": "dummy"})
+        self.assertEqual(result["errors"], {"base": "worker_login_required"})
+        self.flow.stellantis.get_oauth_code.assert_not_called()
 
     def test_key_rejected_has_dutch_and_english_translations(self):
         import json
