@@ -1,4 +1,7 @@
 import logging
+import asyncio
+from time import monotonic
+import aiohttp
 import voluptuous as vol
 from datetime import timedelta
 from uuid import uuid4
@@ -13,7 +16,10 @@ from homeassistant.const import (
 
 from .utils import extract_oauth_code, get_datetime, log_call
 from .stellantis import StellantisOauth
-from .worker_oauth_client import normalized_worker_url, WorkerOAuthKeyRejected
+from .worker_oauth_client import (
+    normalized_worker_url, WorkerOAuthKeyRejected, WorkerPreflightError,
+    check_worker_setup, valid_worker_key,
+)
 from .const import (
     DOMAIN,
     INTEGRATION_VERSION,
@@ -55,19 +61,24 @@ OAUTH_MANUAL_SCHEMA = vol.Schema({
     vol.Required(FIELD_OAUTH_CODE): str
 })
 
-def OAUTH_REMOTE_SCHEMA(default_oauth_code_url=None, default_email=None):
-    # Refill only non-secret fields. Never send passwords/API keys back as form defaults.
+def OAUTH_WORKER_SCHEMA(default_oauth_code_url=None):
     worker_url = (vol.Required(FIELD_OAUTH_CODE_URL, default=default_oauth_code_url)
                   if default_oauth_code_url else vol.Required(FIELD_OAUTH_CODE_URL))
+    return vol.Schema({
+        worker_url: str,
+        vol.Optional(FIELD_OAUTH_WORKER_API_KEY): selector({"text": {"type": "password", "autocomplete": "off"}}),
+        vol.Optional(FIELD_OAUTH_WORKER_TRUST, default=False): bool,
+        vol.Optional(FIELD_OAUTH_MANUAL_MODE, default=False): bool,
+    })
+
+
+def OAUTH_REMOTE_SCHEMA(default_email=None):
     email_field = (vol.Required(CONF_EMAIL, default=default_email)
                    if default_email else vol.Required(CONF_EMAIL))
     return vol.Schema({
         email_field: str,
-        vol.Required(CONF_PASSWORD): str,
-        worker_url: str,
-        # Keep optional for reauth: an unchanged URL may reuse its saved key.
-        vol.Optional(FIELD_OAUTH_WORKER_API_KEY): selector({"text": {"type": "password", "autocomplete": "off"}}),
-        vol.Optional(FIELD_OAUTH_WORKER_TRUST, default=False): bool
+        vol.Required(CONF_PASSWORD): selector({"text": {"type": "password", "autocomplete": "off"}}),
+        vol.Optional(FIELD_OAUTH_MANUAL_MODE, default=False): bool,
     })
 
 def OTP_CONFIGURE_SCHEMA(default_remote_commands=False):
@@ -113,6 +124,8 @@ class StellantisVehiclesConfigFlow(ConfigFlow, domain=DOMAIN):
         self.errors = {}
         self._translations = None
         self._enable_remote_commands = False
+        self._verified_worker = None
+        self._worker_browser_ready_at = 0.0
 
 
     async def init_translations(self):
@@ -158,69 +171,89 @@ class StellantisVehiclesConfigFlow(ConfigFlow, domain=DOMAIN):
         self.stellantis._flow_owned_session = True
         self.stellantis.set_mobile_app(self.data[FIELD_MOBILE_APP], self.data[FIELD_COUNTRY_CODE])
 
+        self._verified_worker = None
         if user_input[FIELD_OAUTH_MANUAL_MODE]:
             return await self.async_step_oauth_manual()
 
+        return await self.async_step_oauth_worker()
+
+
+    def _worker_setup_form(self, worker_url=None, errors=None):
+        return self.async_show_form(
+            step_id="oauth_worker", data_schema=OAUTH_WORKER_SCHEMA(worker_url),
+            errors=errors or {},
+        )
+
+    async def async_step_oauth_worker(self, user_input=None):
+        self._verified_worker = None
+        if user_input is None:
+            return self._worker_setup_form(self.data.get(FIELD_OAUTH_CODE_URL))
+        if user_input.get(FIELD_OAUTH_MANUAL_MODE):
+            return await self.async_step_oauth_manual()
+        selected_url = user_input.get(FIELD_OAUTH_CODE_URL, "")
+        worker_url = normalized_worker_url(selected_url)
+        if worker_url is None:
+            return self._worker_setup_form(None, {FIELD_OAUTH_CODE_URL: "invalid_worker_url"})
+
+        old_key = (self.data.get(FIELD_OAUTH_WORKER_API_KEY)
+                   if worker_url == normalized_worker_url(self.data.get(FIELD_OAUTH_CODE_URL)) else None)
+        worker_key = user_input.get(FIELD_OAUTH_WORKER_API_KEY) or old_key
+        confirmed = user_input.get(FIELD_OAUTH_WORKER_TRUST) is True
+        errors = {}
+        if not valid_worker_key(worker_key):
+            errors[FIELD_OAUTH_WORKER_API_KEY] = "worker_key_required"
+        if not confirmed:
+            errors[FIELD_OAUTH_WORKER_TRUST] = "worker_owner_confirmation_required"
+        if errors:
+            return self._worker_setup_form(worker_url, errors)
+        try:
+            await asyncio.sleep(max(0, self._worker_browser_ready_at - monotonic()))
+            async with aiohttp.ClientSession() as session:
+                await check_worker_setup(
+                    session, worker_url=worker_url, api_key=worker_key,
+                    authorize_url=self.stellantis.get_oauth_url(), confirmed=True,
+                )
+        except WorkerPreflightError as error:
+            reason = str(error)
+            field = FIELD_OAUTH_WORKER_API_KEY if reason == "worker_key_rejected" else "base"
+            return self._worker_setup_form(worker_url, {field: reason})
+        except Exception:
+            return self._worker_setup_form(worker_url, {"base": "worker_setup_failed"})
+        finally:
+            # Conservative per-flow cooldown after browser attempts, not an
+            # account-wide quota guarantee.
+            self._worker_browser_ready_at = monotonic() + 20
+        self._verified_worker = (worker_url, worker_key)
         return await self.async_step_oauth_remote()
 
-
     async def async_step_oauth_remote(self, user_input=None):
+        if self._verified_worker is None:
+            return await self.async_step_oauth_worker()
         if user_input is None:
-            return self.async_show_form(step_id="oauth_remote", data_schema=OAUTH_REMOTE_SCHEMA(self.data.get(FIELD_OAUTH_CODE_URL)), description_placeholders=TRANSLATION_PLACEHOLDERS)
-
+            return self.async_show_form(step_id="oauth_remote", data_schema=OAUTH_REMOTE_SCHEMA())
+        if user_input.get(FIELD_OAUTH_MANUAL_MODE):
+            self._verified_worker = None
+            return await self.async_step_oauth_manual()
+        worker_url, worker_key = self._verified_worker
         try:
-            selected_url = user_input.get(FIELD_OAUTH_CODE_URL, "")
-            old_url = self.data.get(FIELD_OAUTH_CODE_URL)
-            worker_url = normalized_worker_url(selected_url)
-            if worker_url is None:
-                # Never submit credentials or silently fall back to another service.
-                return self.async_show_form(
-                    step_id="oauth_remote",
-                    data_schema=OAUTH_REMOTE_SCHEMA(
-                        user_input.get(FIELD_OAUTH_CODE_URL), user_input.get(CONF_EMAIL)),
-                    errors={FIELD_OAUTH_CODE_URL: "invalid_worker_url"},
-                    description_placeholders=TRANSLATION_PLACEHOLDERS,
-                )
-            # Canonicalize both endpoints: an optional slash or host casing
-            # must not discard the saved key for the same Worker on reauth.
-            old_key = (self.data.get(FIELD_OAUTH_WORKER_API_KEY)
-                       if worker_url == normalized_worker_url(old_url) else None)
-            worker_key = user_input.get(FIELD_OAUTH_WORKER_API_KEY) or old_key
-            # Show actionable field errors without leaving this step or contacting
-            # the Worker. Authorization remains enforced in StellantisOauth.
-            field_errors = {}
-            if not worker_key:
-                field_errors[FIELD_OAUTH_WORKER_API_KEY] = "worker_key_required"
-            if not user_input.get(FIELD_OAUTH_WORKER_TRUST, False):
-                field_errors[FIELD_OAUTH_WORKER_TRUST] = "worker_owner_confirmation_required"
-            if field_errors:
-                return self.async_show_form(
-                    step_id="oauth_remote",
-                    data_schema=OAUTH_REMOTE_SCHEMA(worker_url, user_input.get(CONF_EMAIL)),
-                    errors=field_errors,
-                    description_placeholders=TRANSLATION_PLACEHOLDERS,
-                )
+            await asyncio.sleep(max(0, self._worker_browser_ready_at - monotonic()))
             code_request = await self.stellantis.get_oauth_code(
-                user_input[CONF_EMAIL], user_input[CONF_PASSWORD], selected_url,
-                worker_api_key=worker_key,
-                worker_trust_confirm=user_input.get(FIELD_OAUTH_WORKER_TRUST, False),
+                user_input[CONF_EMAIL], user_input[CONF_PASSWORD], worker_url,
+                worker_api_key=worker_key, worker_trust_confirm=True,
             )
-        except Exception as e:
-            key_rejected = isinstance(e, WorkerOAuthKeyRejected)
-            if self.source == SOURCE_RECONFIGURE and not key_rejected:
-                return self.async_abort(reason=self.get_error_message("get_oauth_code", e))
-            await self.stellantis.hass_notify("get_oauth_code")
-            # Stay on the Worker step, and refill only email and URL.
-            # Passwords and API keys must never be echoed in form defaults.
+        except WorkerOAuthKeyRejected:
+            self._verified_worker = None
+            return self._worker_setup_form(worker_url, {FIELD_OAUTH_WORKER_API_KEY: "worker_key_rejected"})
+        except Exception:
             return self.async_show_form(
                 step_id="oauth_remote",
-                data_schema=OAUTH_REMOTE_SCHEMA(
-                    user_input.get(FIELD_OAUTH_CODE_URL), user_input.get(CONF_EMAIL)),
-                errors=({FIELD_OAUTH_WORKER_API_KEY: "worker_key_rejected"}
-                        if key_rejected else {"base": "get_oauth_code"}),
-                description_placeholders=TRANSLATION_PLACEHOLDERS,
+                data_schema=OAUTH_REMOTE_SCHEMA(user_input.get(CONF_EMAIL)),
+                errors={"base": "get_oauth_code"},
             )
+        finally:
+            self._worker_browser_ready_at = monotonic() + 20
 
+        self._verified_worker = None
         self.data[FIELD_OAUTH_CODE_URL] = worker_url
         self.data[FIELD_OAUTH_WORKER_API_KEY] = worker_key
         self.stellantis.save_config({"oauth_code": code_request["code"]})

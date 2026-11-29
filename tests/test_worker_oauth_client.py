@@ -147,7 +147,7 @@ class ControlOwnershipTests(unittest.TestCase):
         translations = ROOT / "custom_components/stellantis_vehicles/translations"
         for file in translations.glob("*.json"):
             data = json.loads(file.read_text(encoding="utf-8"))
-            remote = data.get("config", {}).get("step", {}).get("oauth_remote")
+            remote = data.get("config", {}).get("step", {}).get("oauth_worker")
             if remote is None:
                 continue
             with self.subTest(locale=file.stem):
@@ -157,212 +157,144 @@ class ControlOwnershipTests(unittest.TestCase):
 
 
 class ConfigFlowReauthTests(unittest.IsolatedAsyncioTestCase):
-    """Execute the actual config-flow owner method with offline HA substitutes.
-
-    Never import Home Assistant, launch a browser or perform an HTTP request.
-    """
-
+    """Exercise the actual two-step config flow with mocked network."""
     @classmethod
     def setUpClass(cls):
-        super().setUpClass()
-        import copy
-        flow_path = ROOT / "custom_components/stellantis_vehicles/config_flow.py"
-        tree = ast.parse(flow_path.read_text(encoding="utf-8"))
-        owner = next(node for node in tree.body
-                     if isinstance(node, ast.ClassDef) and node.name == "StellantisVehiclesConfigFlow")
-        method = next(node for node in owner.body
-                      if isinstance(node, ast.AsyncFunctionDef)
-                      and node.name == "async_step_oauth_remote")
-        standalone = ast.fix_missing_locations(ast.Module(body=[copy.deepcopy(method)], type_ignores=[]))
-        namespace = {
-            "FIELD_OAUTH_CODE_URL": "oauth_code_url",
-            "FIELD_OAUTH_WORKER_API_KEY": "oauth_worker_api_key",
-            "FIELD_OAUTH_WORKER_TRUST": "oauth_worker_trust_confirm",
-            "CONF_EMAIL": "email",
-            "CONF_PASSWORD": "password",
-            "TRANSLATION_PLACEHOLDERS": {},
-            "SOURCE_RECONFIGURE": "reconfigure",
-            "OAUTH_REMOTE_SCHEMA": lambda old=None, email=None: {"prefill": old, "email": email},
-            "normalized_worker_url": module.normalized_worker_url,
-            "WorkerOAuthKeyRejected": module.WorkerOAuthKeyRejected,
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+        tree = ast.parse((ROOT / "custom_components/stellantis_vehicles/config_flow.py").read_text())
+        owner = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "StellantisVehiclesConfigFlow")
+        names = {"async_step_oauth_worker", "async_step_oauth_remote", "_worker_setup_form"}
+        methods = [n for n in owner.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in names]
+        cls.preflight = AsyncMock()
+        cls.sleep = AsyncMock()
+        class Session:
+            async def __aenter__(self): return self
+            async def __aexit__(self, *exc): return False
+        ns = {
+            "FIELD_OAUTH_CODE_URL": "oauth_code_url", "FIELD_OAUTH_WORKER_API_KEY": "oauth_worker_api_key",
+            "FIELD_OAUTH_WORKER_TRUST": "oauth_worker_trust_confirm", "FIELD_OAUTH_MANUAL_MODE": "oauth_manual_mode",
+            "CONF_EMAIL": "email", "CONF_PASSWORD": "password",
+            "normalized_worker_url": module.normalized_worker_url, "valid_worker_key": module.valid_worker_key,
+            "WorkerOAuthKeyRejected": module.WorkerOAuthKeyRejected, "WorkerPreflightError": module.WorkerPreflightError,
+            "check_worker_setup": cls.preflight, "aiohttp": SimpleNamespace(ClientSession=Session),
+            "asyncio": SimpleNamespace(sleep=cls.sleep), "monotonic": lambda: 100.0,
+            "OAUTH_WORKER_SCHEMA": lambda url=None: {"url": url},
+            "OAUTH_REMOTE_SCHEMA": lambda email=None: {"email": email},
         }
-        exec(compile(standalone, str(flow_path), "exec"), namespace)
-        cls.handler = namespace["async_step_oauth_remote"]
+        exec(compile(ast.Module(body=methods, type_ignores=[]), "<flow>", "exec"), ns)
+        cls.methods = {name: ns[name] for name in names}
 
-    def new_flow(self, *, saved_url=None, saved_key=None):
-        class FakeStellantis:
-            def __init__(self):
-                self.calls = []
-                self.saved = []
-            async def get_oauth_code(self, email, password, url, **kwargs):
-                self.calls.append({"url": url, "key": kwargs.get("worker_api_key"),
-                                   "confirmed": kwargs.get("worker_trust_confirm")})
-                return {"code": "dummy-code-not-real"}
-            def save_config(self, data):
-                self.saved.append(data)
-            async def hass_notify(self, *args):
-                pass
+    def setUp(self):
+        from unittest.mock import AsyncMock, Mock
+        self.preflight.reset_mock(side_effect=True, return_value=True)
+        self.preflight.return_value = None
+        self.sleep.reset_mock()
+        class Flow:
+            def async_show_form(self, **kwargs): return kwargs
+            async def async_step_get_access_token(self): return {"result": "token_stage"}
+            async def async_step_oauth_manual(self): return {"result": "manual"}
+        from types import SimpleNamespace
+        for name, method in self.methods.items():
+            setattr(Flow, name, method)
+        self.flow = Flow()
+        self.flow.data = {}
+        self.flow._verified_worker = None
+        self.flow._worker_browser_ready_at = 0
+        self.flow.stellantis = SimpleNamespace(
+            get_oauth_url=lambda: "https://example.invalid/authorize",
+            get_oauth_code=AsyncMock(return_value={"code": "synthetic"}),
+            save_config=Mock(),
+        )
 
-        class FakeFlow:
-            source = "user"
-            def __init__(self):
-                self.data = {}
-                if saved_url is not None:
-                    self.data["oauth_code_url"] = saved_url
-                if saved_key is not None:
-                    self.data["oauth_worker_api_key"] = saved_key
-                self.stellantis = FakeStellantis()
-                self.errors = {}
-            def async_show_form(self, **kwargs):
-                return {"result": "form", **kwargs}
-            def get_error_message(self, key, message=None):
-                return "fixed-error"
-            async def async_step_oauth_mode(self):
-                return {"result": "oauth_mode"}
-            async def async_step_get_access_token(self):
-                return {"result": "token_stage"}
+    def values(self, url=ENDPOINT, key=API_KEY, confirmed=True):
+        values = {"oauth_code_url": url, "oauth_worker_trust_confirm": confirmed}
+        if key is not None: values["oauth_worker_api_key"] = key
+        return values
 
-        fake = FakeFlow()
-        fake.async_step_oauth_remote = type(self).handler.__get__(fake, FakeFlow)
-        return fake
+    async def test_direct_credential_step_without_preflight_is_blocked(self):
+        result = await self.flow.async_step_oauth_remote({"email": "dummy", "password": "dummy"})
+        self.assertEqual(result["step_id"], "oauth_worker")
+        self.flow.stellantis.get_oauth_code.assert_not_called()
 
-    def user_input(self, url, *, override_key=None):
-        supplied = {
-            "email": "tester@example.invalid", "password": "NOT-A-REAL-PASSWORD",
-            "oauth_code_url": url, "oauth_worker_trust_confirm": True,
-        }
-        if override_key is not None:
-            supplied["oauth_worker_api_key"] = override_key
-        return supplied
-
-    async def test_canonical_worker_url_reuses_saved_key(self):
-        """Same Worker entered without / or with host casing must retain key."""
-        key = "this-is-a-test-worker-key-not-a-secret"
-        flow = self.new_flow(saved_url="https://testworker.example.workers.dev/", saved_key=key)
-        outcome = await flow.async_step_oauth_remote(self.user_input(
-            "https://TESTWORKER.example.workers.dev"))
-        self.assertEqual(outcome["result"], "token_stage")
-        self.assertEqual(flow.stellantis.calls[0]["key"], key)
-        self.assertEqual(flow.data["oauth_code_url"], "https://testworker.example.workers.dev/")
-
-    async def test_exact_worker_url_keeps_key_normal_behavior(self):
-        key = "this-is-a-test-worker-key-not-a-secret"
-        url = "https://testworker.example.workers.dev/"
-        flow = self.new_flow(saved_url=url, saved_key=key)
-        await flow.async_step_oauth_remote(self.user_input(url))
-        self.assertEqual(flow.stellantis.calls[0]["key"], key)
-
-    async def test_different_worker_must_not_reuse_key(self):
-        flow = self.new_flow(saved_url="https://first.example.workers.dev/",
-                             saved_key="existing-secret-not-real")
-        result = await flow.async_step_oauth_remote(self.user_input("https://second.example.workers.dev/"))
+    async def test_success_preflight_then_credentials(self):
+        result = await self.flow.async_step_oauth_worker(self.values())
         self.assertEqual(result["step_id"], "oauth_remote")
+        self.assertEqual(set(result["data_schema"]), {"email"})
+        self.assertEqual(self.flow.data, {})
+        self.preflight.assert_awaited_once()
+        self.flow.stellantis.get_oauth_code.assert_not_called()
+        result = await self.flow.async_step_oauth_remote({"email": "dummy", "password": "synthetic"})
+        self.assertEqual(result["result"], "token_stage")
+        self.assertEqual(self.flow.data["oauth_worker_api_key"], API_KEY)
+        self.assertIsNone(self.flow._verified_worker)
+        self.sleep.assert_awaited_with(20)
+
+    async def test_saved_key_reuse_only_for_canonical_same_worker(self):
+        self.flow.data.update(oauth_code_url=ENDPOINT, oauth_worker_api_key=API_KEY)
+        result = await self.flow.async_step_oauth_worker(self.values("https://TESTWORKER.example.workers.dev", None))
+        self.assertEqual(result["step_id"], "oauth_remote")
+        self.assertEqual(self.preflight.call_args.kwargs["api_key"], API_KEY)
+        self.preflight.reset_mock()
+        result = await self.flow.async_step_oauth_worker(self.values("https://other.example.workers.dev/", None))
         self.assertEqual(result["errors"], {"oauth_worker_api_key": "worker_key_required"})
-        self.assertEqual(flow.stellantis.calls, [])
+        self.assertIsNone(self.flow._verified_worker)
+        self.preflight.assert_not_called()
 
-    async def test_explicit_key_for_new_worker_is_respected(self):
-        flow = self.new_flow(saved_url="https://first.example.workers.dev/",
-                             saved_key="existing-secret-not-real")
-        await flow.async_step_oauth_remote(self.user_input(
-            "https://second.example.workers.dev/", override_key="NEW-KEY-NOT-REAL"))
-        self.assertEqual(flow.stellantis.calls[0]["key"], "NEW-KEY-NOT-REAL")
-
-    async def test_invalid_url_shows_form_without_oauth_request(self):
-        flow = self.new_flow()
-        result = await flow.async_step_oauth_remote(self.user_input("https://invalid.example/"))
-        self.assertEqual(result["result"], "form")
-        self.assertEqual(result["errors"], {"oauth_code_url": "invalid_worker_url"})
-        self.assertEqual(flow.stellantis.calls, [])
-        self.assertEqual(flow.stellantis.saved, [])
-
-    async def test_missing_consent_returns_to_same_step_without_oauth_call(self):
-        flow = self.new_flow()
-        values = self.user_input("https://testworker.example.workers.dev/",
-                                 override_key="test-key-not-real-123456789012")
-        values["oauth_worker_trust_confirm"] = False
-        result = await flow.async_step_oauth_remote(values)
+    async def test_new_key_for_new_worker(self):
+        self.flow.data.update(oauth_code_url=ENDPOINT, oauth_worker_api_key=API_KEY)
+        key = "new-synthetic-key-1234567890"
+        result = await self.flow.async_step_oauth_worker(self.values("https://other.example.workers.dev/", key))
         self.assertEqual(result["step_id"], "oauth_remote")
-        self.assertEqual(result["errors"],
-                         {"oauth_worker_trust_confirm": "worker_owner_confirmation_required"})
-        self.assertEqual(result["data_schema"]["email"], "tester@example.invalid")
-        self.assertEqual(result["data_schema"]["prefill"], values["oauth_code_url"])
-        self.assertNotIn("password", result["data_schema"])
-        self.assertNotIn("oauth_worker_api_key", result["data_schema"])
-        self.assertEqual(flow.stellantis.calls, [])
+        self.assertEqual(self.preflight.call_args.kwargs["api_key"], key)
 
-    async def test_missing_key_returns_same_step_without_oauth_call(self):
-        flow = self.new_flow()
-        result = await flow.async_step_oauth_remote(
-            self.user_input("https://testworker.example.workers.dev/"))
-        self.assertEqual(result["step_id"], "oauth_remote")
-        self.assertEqual(result["errors"], {"oauth_worker_api_key": "worker_key_required"})
-        self.assertEqual(flow.stellantis.calls, [])
+    async def test_invalid_url_key_or_consent_no_network(self):
+        for values, expected in [
+            (self.values("https://invalid.example/"), "oauth_code_url"),
+            (self.values(key=None), "oauth_worker_api_key"),
+            (self.values(key="too-short"), "oauth_worker_api_key"),
+            (self.values(confirmed=False), "oauth_worker_trust_confirm"),
+        ]:
+            result = await self.flow.async_step_oauth_worker(values)
+            self.assertIn(expected, result["errors"])
+            self.assertNotIn(API_KEY, repr(result))
+        self.preflight.assert_not_called()
 
-    async def test_missing_both_constraints_reports_both(self):
-        flow = self.new_flow()
-        values = self.user_input("https://testworker.example.workers.dev/")
-        values["oauth_worker_trust_confirm"] = False
-        result = await flow.async_step_oauth_remote(values)
-        self.assertEqual(result["step_id"], "oauth_remote")
-        self.assertEqual(set(result["errors"]),
-                         {"oauth_worker_api_key", "oauth_worker_trust_confirm"})
-        self.assertEqual(flow.stellantis.calls, [])
+    async def test_failed_preflight_does_not_open_credentials(self):
+        self.preflight.side_effect = module.WorkerPreflightError("worker_setup_bindings")
+        result = await self.flow.async_step_oauth_worker(self.values())
+        self.assertEqual(result["errors"], {"base": "worker_setup_bindings"})
+        self.assertIsNone(self.flow._verified_worker)
+        self.flow.stellantis.get_oauth_code.assert_not_called()
 
-    async def test_invalid_url_keeps_entered_nonsecret_values(self):
-        flow = self.new_flow()
-        result = await flow.async_step_oauth_remote(
-            self.user_input("https://invalid.example/"))
-        self.assertEqual(result["step_id"], "oauth_remote")
-        self.assertEqual(result["data_schema"]["email"], "tester@example.invalid")
-        self.assertEqual(result["data_schema"]["prefill"], "https://invalid.example/")
-        self.assertEqual(flow.stellantis.calls, [])
+    async def test_rejected_key_after_preflight_returns_to_setup(self):
+        await self.flow.async_step_oauth_worker(self.values())
+        self.flow.stellantis.get_oauth_code.side_effect = module.WorkerOAuthKeyRejected("synthetic")
+        result = await self.flow.async_step_oauth_remote({"email": "dummy", "password": "synthetic"})
+        self.assertEqual(result["step_id"], "oauth_worker")
+        self.assertEqual(result["errors"], {"oauth_worker_api_key": "worker_key_rejected"})
+        self.assertIsNone(self.flow._verified_worker)
+        self.assertEqual(self.flow.data, {})
 
-    async def test_oauth_failure_stays_on_same_step_without_echoing_secrets(self):
-        flow = self.new_flow()
-        async def refused(*args, **kwargs):
-            raise RuntimeError("provider error: not-for-UI")
-        flow.stellantis.get_oauth_code = refused
-        result = await flow.async_step_oauth_remote(self.user_input(
-            "https://testworker.example.workers.dev/",
-            override_key="test-key-not-real-123456789012"))
-        self.assertEqual(result["step_id"], "oauth_remote")
+    async def test_login_error_does_not_echo_password_or_key(self):
+        await self.flow.async_step_oauth_worker(self.values())
+        self.flow.stellantis.get_oauth_code.side_effect = RuntimeError("PRIVATE-PAYLOAD")
+        result = await self.flow.async_step_oauth_remote({"email": "dummy", "password": "PRIVATE-PASSWORD"})
         self.assertEqual(result["errors"], {"base": "get_oauth_code"})
-        self.assertEqual(result["data_schema"]["email"], "tester@example.invalid")
-        self.assertNotIn("password", result["data_schema"])
-        self.assertNotIn("oauth_worker_api_key", result["data_schema"])
+        for secret in ("PRIVATE-PAYLOAD", "PRIVATE-PASSWORD", API_KEY):
+            self.assertNotIn(secret, repr(result))
 
-    async def test_worker_http_401_reports_api_key_field_without_secret_leak(self):
-        flow = self.new_flow()
-        async def refused(*args, **kwargs):
-            raise module.WorkerOAuthKeyRejected("Worker API key rejected (HTTP 401)")
-        flow.stellantis.get_oauth_code = refused
-        result = await flow.async_step_oauth_remote(self.user_input(
-            ENDPOINT, override_key="invalid-test-key-not-a-secret-123456"))
-        self.assertEqual(result["step_id"], "oauth_remote")
-        self.assertEqual(result["errors"], {"oauth_worker_api_key": "worker_key_rejected"})
-        self.assertEqual(result["data_schema"]["email"], "tester@example.invalid")
-        self.assertEqual(result["data_schema"]["prefill"], ENDPOINT)
-        self.assertNotIn("password", result["data_schema"])
-        self.assertNotIn("oauth_worker_api_key", result["data_schema"])
-        self.assertEqual(flow.stellantis.saved, [])
-
-    async def test_worker_http_401_stays_on_form_for_reconfigure(self):
-        flow = self.new_flow()
-        flow.source = "reconfigure"
-        async def refused(*args, **kwargs):
-            raise module.WorkerOAuthKeyRejected("Worker API key rejected (HTTP 401)")
-        flow.stellantis.get_oauth_code = refused
-        result = await flow.async_step_oauth_remote(self.user_input(
-            ENDPOINT, override_key="invalid-test-key-not-a-secret-123456"))
-        self.assertEqual(result["step_id"], "oauth_remote")
-        self.assertEqual(result["errors"], {"oauth_worker_api_key": "worker_key_rejected"})
+    async def test_manual_fallback_no_network(self):
+        result = await self.flow.async_step_oauth_worker({"oauth_manual_mode": True})
+        self.assertEqual(result, {"result": "manual"})
+        self.preflight.assert_not_called()
 
     def test_key_rejected_has_dutch_and_english_translations(self):
         import json
         for locale in ("nl", "en"):
-            path = ROOT / "custom_components" / "stellantis_vehicles" / "translations" / (locale + ".json")
-            data = json.loads(path.read_text(encoding="utf-8"))
-            self.assertIn("worker_key_rejected", data["config"]["error"])
+            path = ROOT / "custom_components/stellantis_vehicles/translations" / (locale + ".json")
+            self.assertIn("worker_key_rejected", json.loads(path.read_text())["config"]["error"])
+
 
 class OfflineOAuthChainTests(unittest.IsolatedAsyncioTestCase):
     """Use the actual OAuth flow owner with fake tokens; no HA or network imports."""
@@ -395,7 +327,9 @@ class OfflineOAuthChainTests(unittest.IsolatedAsyncioTestCase):
             "TRANSLATION_PLACEHOLDERS": {},
             "normalized_worker_url": module.normalized_worker_url,
             "WorkerOAuthKeyRejected": module.WorkerOAuthKeyRejected,
-            "OAUTH_REMOTE_SCHEMA": lambda url=None, email=None: {"url": url, "email": email},
+            "OAUTH_REMOTE_SCHEMA": lambda email=None: {"email": email},
+            "asyncio": __import__("types").SimpleNamespace(sleep=__import__("unittest.mock", fromlist=["AsyncMock"]).AsyncMock()),
+            "monotonic": lambda: 100.0,
             "OTP_CONFIGURE_SCHEMA": lambda enabled=False: {"remote_commands_default": enabled},
             "get_datetime": lambda: datetime(2026, 11, 17, 12, 0, 0),
             "timedelta": timedelta, "uuid4": uuid4,
@@ -430,6 +364,8 @@ class OfflineOAuthChainTests(unittest.IsolatedAsyncioTestCase):
             def __init__(self, parent):
                 self.source = source
                 self.data = {"remote_commands": existing_remote}
+                self._verified_worker = (ENDPOINT, API_KEY)
+                self._worker_browser_ready_at = 0
                 self.errors = {}
                 self.stellantis = FakeStellantis()
                 self.async_step_oauth_remote = type(parent).remote.__get__(self, FakeFlow)
@@ -454,8 +390,6 @@ class OfflineOAuthChainTests(unittest.IsolatedAsyncioTestCase):
         flow = self.fake_flow()
         outcome = await flow.async_step_oauth_remote({
             "email": "tester@example.invalid", "password": "fake-password-not-real",
-            "oauth_code_url": ENDPOINT, "oauth_worker_api_key": API_KEY,
-            "oauth_worker_trust_confirm": True,
         })
         self.assertEqual(outcome["step_id"], "get_access_token")
         self.assertEqual(flow.stellantis.requests, ["worker_code", "token_exchange"])
