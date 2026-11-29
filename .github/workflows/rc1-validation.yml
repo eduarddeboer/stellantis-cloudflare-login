@@ -1,0 +1,24 @@
+name: RC1 official validation
+
+# Opt-in only: explicit push of reviewed candidate to the validation branch.
+on:
+  push:
+    branches: [validation/rc1]
+
+permissions:
+  contents: read
+
+jobs:
+  official-hacs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Official HACS integration validation
+        uses: hacs/action@main
+        with:
+          category: integration
+  official-hassfest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Official Home Assistant hassfest validation
+        uses: home-assistant/actions/hassfest@master

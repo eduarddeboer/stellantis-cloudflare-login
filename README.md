@@ -4,14 +4,18 @@
 
 This is an unofficial community project comprising:
 
-- `custom_components/stellantis_vehicles/` — the Stellantis Vehicles Home Assistant integration, based on upstream 2026.10.3, maintained here as **2026.10.3-beta.5 (development candidate)**.
+- `custom_components/stellantis_vehicles/` — the Stellantis Vehicles Home Assistant integration, based on upstream 2026.10.3, maintained here as **2026.10.3-rc.1 (release candidate, not published)**.
 - `worker/` — source of the Cloudflare Browser Rendering Worker. **Each user deploys and owns their own Worker** and keeps their credentials and API key outside GitHub.
 
 The Worker requests an OAuth *authorization code*. Home Assistant remains the owner of token exchange, token refresh and vehicle data access. The project is not affiliated with Stellantis, Peugeot, Cloudflare, Home Assistant, or upstream authors.
 
+## Installation and current acceptance
+
+See [installation instructions](INSTALL.md), [RC1 release notes](docs/rc1-release-notes.md) and [RC1 release checklist](docs/rc1-acceptance.md). RC1 is a candidate, not a published or independently audited release.
+
 ## Current acceptance status (29 November 2026)
 
-Beta.4 on `9443bef` passed live MyPeugeot NL authentication, token exchange, vehicle data, restart persistence and automatic recovery of an expired token after VM downtime. The regular HA integration remained authenticated in the observed coexistence test. Scheduled refresh under uninterrupted operation remains open. Beta.5 adds targeted security hardening; its runtime has not yet been accepted. See [PR #1](https://github.com/eduarddeboer/stellantis-cloudflare-login/pull/1). Browser-only setup and Workers Free acceptance are separate RC2 goals in issue #2. No public release or production support is claimed.
+Beta.4 on `9443bef` passed live MyPeugeot NL authentication, token exchange, vehicle data, restart persistence and automatic recovery of an expired token after VM downtime. The regular HA integration remained authenticated in the observed coexistence test. Scheduled refresh under uninterrupted operation remains open. Beta.5 offline checks and upgrade passed; user-initiated OAuth reconfiguration succeeded and a new OAuth expiry was persisted. Exact staging deployment identity and post-reconfiguration production coexistence still require confirmation. RC1 changes only the version, documentation and opt-in validation workflow; its package and formal checks remain pending. See [PR #1](https://github.com/eduarddeboer/stellantis-cloudflare-login/pull/1). Browser-only setup and Workers Free acceptance are separate RC2 goals in issue #2. No public release or production support is claimed.
 
 ## Historical acceptance status (17 November 2026)
 
@@ -186,7 +190,7 @@ full local suite and build the ZIP with an explicit, checked release tag:
 
 ```sh
 bash scripts/check_local.sh
-python3 scripts/build_release_zip.py --release-tag 2026.10.3-beta.3
+python3 scripts/build_release_zip.py --release-tag 2026.10.3-rc.1
 ```
 
 ### Release source provenance
@@ -201,7 +205,7 @@ use the additional source guard:
 git status --short
 git rev-parse HEAD
 python3 scripts/build_release_zip.py \
-  --release-tag 2026.10.3-beta.3 \
+  --release-tag 2026.10.3-rc.1 \
   --expected-commit "$ACCEPTED_RELEASE_COMMIT"
 ```
 
