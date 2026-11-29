@@ -18,11 +18,12 @@
         }
       },
       "oauth_remote": {
-        "description": "Utilisez uniquement votre propre Cloudflare Worker pour vous connecter. Vos identifiants sont envoyés à votre Worker. Vous pouvez aussi choisir la connexion OAuth manuelle.",
+        "title": "Sign in to Stellantis",
+        "description": "The Worker passed setup checks. Credentials will be sent only to your confirmed own Worker. The next browser session may be delayed briefly due to Cloudflare Free limits.",
         "data": {
           "email": "Email",
           "password": "Mot de passe",
-          "oauth_code_url": "URL de votre Cloudflare Worker"
+          "oauth_manual_mode": "Utiliser la méthode manuelle"
         }
       },
       "oauth_manual": {
@@ -57,6 +58,16 @@
         "data": {
           "reconfigure": "Reconfigurer l'intégration"
         }
+      },
+      "oauth_worker": {
+        "title": "Connect your Cloudflare Worker",
+        "description": "Follow the [setup guide](https://github.com/eduarddeboer/stellantis-cloudflare-login/blob/feat/rc2-browser-setup/docs/rc2-browser-setup.md). Use only your own Worker. Home Assistant checks the key, bindings and public login page before asking for vehicle credentials. Leave the key blank to reuse a saved key for the same Worker.",
+        "data": {
+          "oauth_code_url": "URL de votre Cloudflare Worker",
+          "oauth_worker_api_key": "Cloudflare Worker API key",
+          "oauth_worker_trust_confirm": "I confirm this Worker belongs to my own Cloudflare account",
+          "oauth_manual_mode": "Utiliser la méthode manuelle"
+        }
       }
     },
     "error": {
@@ -70,7 +81,19 @@
       "get_mqtt_access_token_nok_maxnbtools": "Limite atteinte nombre d'équipements associés ou nombre de SMS. Réinitialisez votre compte Stellantis et recommencez le processus de configuration",
       "get_mqtt_access_token_nok_nok_blocked": "Limite atteinte nombre de code PIN incorrects. Réinitialisez votre compte Stellantis et recommencez le processus de configuration",
       "get_mqtt_access_token_rate_limit": "Limite atteinte nombre de requêtes du jeton d'accès MQTT (6 par jour)",
-      "not_loaded": "L'intégration n'est pas encore chargée, attendez la fin de la configuration et essayez à nouveau"
+      "not_loaded": "L'intégration n'est pas encore chargée, attendez la fin de la configuration et essayez à nouveau",
+      "worker_setup_quota": "Cloudflare browser quota reached. Wait before trying again or choose manual OAuth.",
+      "worker_setup_blocked": "Cloudflare blocked the request. Check your own Worker URL and access rules.",
+      "worker_setup_failed": "Could not verify the Worker. Check the deployment and URL, or choose manual OAuth.",
+      "worker_setup_host": "The provider URL or login host is not allowed by the Worker.",
+      "worker_setup_version": "This Worker does not report RC2 setup capabilities. Update your own Worker first.",
+      "worker_setup_bindings": "Browser Run or login rate-limit binding is missing. Check your Cloudflare deployment.",
+      "worker_setup_browser": "The public login form is not ready. Try later or use manual OAuth.",
+      "worker_login_required": "Enter both your email and password, or choose manual OAuth.",
+      "invalid_worker_url": "Enter your own HTTPS NAME.ACCOUNT.workers.dev URL",
+      "worker_key_required": "Enter a valid Cloudflare Worker API key.",
+      "worker_key_rejected": "The Worker rejected your API key. Check your own Worker secret.",
+      "worker_owner_confirmation_required": "Confirm that the Worker belongs to you."
     },
     "abort": {
       "already_configured": "Compte déjà configuré",
@@ -147,6 +170,17 @@
       "command_status": {
         "name": "Statut de la commande",
         "state": {
+          "0": "Terminée",
+          "300": "Délai d'attente dépassé",
+          "422": "Confidentialité activée",
+          "500": "Erreur",
+          "502": "Dupliquée",
+          "506": "Opérateur téléphonique non pris en charge",
+          "507": "Aucune couverture GPS",
+          "900": "Acceptée",
+          "901": "Réveil du véhicule",
+          "902": "Vérification de l'état",
+          "903": "Transmise",
           "rate_limit": "Limite atteinte nombre de commandes passées (6 par 20 minutes)",
           "not_compatible": "Non compatible",
           "failed": "Échouée",
@@ -166,18 +200,7 @@
           "charging_discarded_standby": "Annulée - système de charge en veille",
           "charging_discarded_already_ongoing": "Annulée - charge déjà en cours",
           "charging_discarded_communication_problem": "Annulée - problème de communication avec le système de charge",
-          "charging_discarded_sev_not_stop": "Annulée - moteur en marche",
-          "903": "Transmise",
-          "902": "Vérification de l'état",
-          "901": "Réveil du véhicule",
-          "900": "Acceptée",
-          "507": "Aucune couverture GPS",
-          "506": "Opérateur téléphonique non pris en charge",
-          "502": "Dupliquée",
-          "500": "Erreur",
-          "422": "Confidentialité activée",
-          "300": "Délai d'attente dépassé",
-          "0": "Terminée"
+          "charging_discarded_sev_not_stop": "Annulée - moteur en marche"
         }
       },
       "fuel": {

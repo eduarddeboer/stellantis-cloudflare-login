@@ -18,11 +18,12 @@
         }
       },
       "oauth_remote": {
-        "description": "Utiliza únicamente tu propio Cloudflare Worker para iniciar sesión. Tus credenciales se envían a tu Worker. También puedes elegir el inicio de sesión OAuth manual.",
+        "title": "Sign in to Stellantis",
+        "description": "The Worker passed setup checks. Credentials will be sent only to your confirmed own Worker. The next browser session may be delayed briefly due to Cloudflare Free limits.",
         "data": {
           "email": "Correo electrónico",
           "password": "Contraseña",
-          "oauth_code_url": "URL de tu propio Cloudflare Worker"
+          "oauth_manual_mode": "Usar el método manual"
         }
       },
       "oauth_manual": {
@@ -57,6 +58,16 @@
         "data": {
           "reconfigure": "Reconfigurar"
         }
+      },
+      "oauth_worker": {
+        "title": "Connect your Cloudflare Worker",
+        "description": "Follow the [setup guide](https://github.com/eduarddeboer/stellantis-cloudflare-login/blob/feat/rc2-browser-setup/docs/rc2-browser-setup.md). Use only your own Worker. Home Assistant checks the key, bindings and public login page before asking for vehicle credentials. Leave the key blank to reuse a saved key for the same Worker.",
+        "data": {
+          "oauth_code_url": "URL de tu propio Cloudflare Worker",
+          "oauth_worker_api_key": "Cloudflare Worker API key",
+          "oauth_worker_trust_confirm": "I confirm this Worker belongs to my own Cloudflare account",
+          "oauth_manual_mode": "Usar el método manual"
+        }
       }
     },
     "error": {
@@ -70,7 +81,19 @@
       "get_mqtt_access_token_nok_maxnbtools": "Límite de dispositivos/SMS alcanzado, reinicia tu cuenta Stellantis e inténtalo de nuevo",
       "get_mqtt_access_token_nok_nok_blocked": "Límite de intentos de PIN incorrectos, reinicia el proceso de configuración",
       "get_mqtt_access_token_rate_limit": "Se ha superado el límite de solicitudes de token MQTT (6 por día)",
-      "not_loaded": "La integración aún no está cargada, espera a que termine la configuración e inténtalo de nuevo"
+      "not_loaded": "La integración aún no está cargada, espera a que termine la configuración e inténtalo de nuevo",
+      "worker_setup_quota": "Cloudflare browser quota reached. Wait before trying again or choose manual OAuth.",
+      "worker_setup_blocked": "Cloudflare blocked the request. Check your own Worker URL and access rules.",
+      "worker_setup_failed": "Could not verify the Worker. Check the deployment and URL, or choose manual OAuth.",
+      "worker_setup_host": "The provider URL or login host is not allowed by the Worker.",
+      "worker_setup_version": "This Worker does not report RC2 setup capabilities. Update your own Worker first.",
+      "worker_setup_bindings": "Browser Run or login rate-limit binding is missing. Check your Cloudflare deployment.",
+      "worker_setup_browser": "The public login form is not ready. Try later or use manual OAuth.",
+      "worker_login_required": "Enter both your email and password, or choose manual OAuth.",
+      "invalid_worker_url": "Enter your own HTTPS NAME.ACCOUNT.workers.dev URL",
+      "worker_key_required": "Enter a valid Cloudflare Worker API key.",
+      "worker_key_rejected": "The Worker rejected your API key. Check your own Worker secret.",
+      "worker_owner_confirmation_required": "Confirm that the Worker belongs to you."
     },
     "abort": {
       "already_configured": "La cuenta ya está configurada",
@@ -147,6 +170,17 @@
       "command_status": {
         "name": "Estado del comando",
         "state": {
+          "0": "Completado",
+          "300": "Tiempo de espera agotado",
+          "422": "Privacidad activada",
+          "500": "Error",
+          "502": "Duplicado",
+          "506": "Proveedor de telefonía no compatible",
+          "507": "Sin cobertura GPS",
+          "900": "Aceptado",
+          "901": "Despertar vehículo",
+          "902": "Comprobando estado",
+          "903": "Reenviado",
           "rate_limit": "Límite de tasa superado (6 cada 20 minutos)",
           "not_compatible": "No compatible",
           "failed": "Fallido",
@@ -166,18 +200,7 @@
           "charging_discarded_standby": "Descartado: sistema de carga en espera",
           "charging_discarded_already_ongoing": "Descartado: ya en carga",
           "charging_discarded_communication_problem": "Descartado: problema de comunicación con el sistema de carga",
-          "charging_discarded_sev_not_stop": "Descartado: motor en marcha",
-          "903": "Reenviado",
-          "902": "Comprobando estado",
-          "901": "Despertar vehículo",
-          "900": "Aceptado",
-          "507": "Sin cobertura GPS",
-          "506": "Proveedor de telefonía no compatible",
-          "502": "Duplicado",
-          "500": "Error",
-          "422": "Privacidad activada",
-          "300": "Tiempo de espera agotado",
-          "0": "Completado"
+          "charging_discarded_sev_not_stop": "Descartado: motor en marcha"
         }
       },
       "fuel": {

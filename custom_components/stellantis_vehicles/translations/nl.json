@@ -18,13 +18,12 @@
         }
       },
       "oauth_remote": {
-        "description": "Gebruik uitsluitend je eigen Cloudflare Worker om aan te melden. Je inloggegevens worden naar jouw Worker gestuurd. Je kunt ook kiezen voor handmatig aanmelden.",
+        "title": "Aanmelden bij Stellantis",
+        "description": "De Worker heeft de verbindingscontrole doorstaan. Je inloggegevens worden uitsluitend naar je bevestigde eigen Worker verzonden. Vanwege Cloudflare Free kan de volgende browsersessie kort worden uitgesteld.",
         "data": {
           "email": "Email",
           "password": "Wachtwoord",
-          "oauth_code_url": "URL van je eigen Cloudflare Worker",
-          "oauth_worker_api_key": "Cloudflare Worker API-sleutel (uitsluitend jouw eigen Worker)",
-          "oauth_worker_trust_confirm": "Ik bevestig dat dit mijn eigen Cloudflare Worker is (mijn inloggegevens worden hierheen verstuurd)"
+          "oauth_manual_mode": "Gebruik de manuele methode"
         }
       },
       "oauth_manual": {
@@ -59,6 +58,16 @@
         "data": {
           "reconfigure": "Herconfigureren"
         }
+      },
+      "oauth_worker": {
+        "title": "Verbinding met je Cloudflare Worker",
+        "description": "Volg de [installatiehandleiding](https://github.com/eduarddeboer/stellantis-cloudflare-login/blob/feat/rc2-browser-setup/docs/rc2-browser-setup.md). Gebruik uitsluitend je eigen Worker. Home Assistant controleert de sleutel, bindings en publieke inlogpagina zonder je Stellantis-inloggegevens. Bij dezelfde eerder ingestelde Worker mag de sleutel leeg blijven.",
+        "data": {
+          "oauth_code_url": "URL van je eigen Cloudflare Worker",
+          "oauth_worker_api_key": "Cloudflare Worker API-sleutel (uitsluitend jouw eigen Worker)",
+          "oauth_worker_trust_confirm": "Ik bevestig dat dit mijn eigen Cloudflare Worker is (mijn inloggegevens worden hierheen verstuurd)",
+          "oauth_manual_mode": "Gebruik de manuele methode"
+        }
       }
     },
     "error": {
@@ -75,7 +84,15 @@
       "get_mqtt_access_token_nok_access": "Incorrecte SMS code of Pin code",
       "get_mqtt_access_token_nok_maxnbtools": "Limiet bereikt van aantal gelinkte apparaten / smsjes ontvangen, reset je Stellantis account (zie README.md) en probeer het opnieuw",
       "get_mqtt_access_token_nok_nok_blocked": "Limiet bereikt van aantal keer verkeerde pin code, herstart het configuratieproces door je pin code opnieuw in te stellen in de stellantis app",
-      "get_mqtt_access_token_rate_limit": "Limiet bereikt van aantal pogingen voor het verkrijgen van een access token (6 per dag)"
+      "get_mqtt_access_token_rate_limit": "Limiet bereikt van aantal pogingen voor het verkrijgen van een access token (6 per dag)",
+      "worker_setup_quota": "Cloudflare-browserlimiet bereikt. Wacht voordat je opnieuw probeert of kies handmatige OAuth.",
+      "worker_setup_blocked": "Cloudflare heeft het verzoek geblokkeerd. Controleer je Worker-URL en toegangsregels.",
+      "worker_setup_failed": "De Worker kon niet worden gecontroleerd. Controleer de deployment en URL of kies handmatige OAuth.",
+      "worker_setup_host": "De provider-URL of inloghost is niet toegestaan door de Worker.",
+      "worker_setup_version": "Deze Worker ondersteunt de RC2-verbindingscontrole nog niet. Werk je eigen Worker eerst bij.",
+      "worker_setup_bindings": "De Browser Run- of Rate Limiting-binding ontbreekt. Controleer je Cloudflare-deployment.",
+      "worker_setup_browser": "Het publieke inlogformulier is niet gereed. Probeer later opnieuw of kies handmatige OAuth.",
+      "worker_login_required": "Vul je e-mailadres en wachtwoord in of kies handmatige OAuth."
     },
     "abort": {
       "already_configured": "Account is al geconfigureerd",
@@ -143,17 +160,17 @@
       "command_status": {
         "name": "Command status",
         "state": {
-          "rate_limit": "Rate limit overschreden (6 per 20 minuten)",
-          "not_compatible": "Niet compatibel",
-          "failed": "Mislukt",
+          "0": "Afgerond",
+          "300": "Time-out",
+          "422": "Privacy ingeschakeld",
+          "500": "Error",
+          "502": "Dubbel",
           "900": "Geaccepteerd",
           "901": "Voertuig wekken",
           "903": "Doorgestuurd",
-          "0": "Afgerond",
-          "300": "Time-out",
-          "500": "Error",
-          "502": "Dubbel",
-          "422": "Privacy ingeschakeld"
+          "rate_limit": "Rate limit overschreden (6 per 20 minuten)",
+          "not_compatible": "Niet compatibel",
+          "failed": "Mislukt"
         }
       },
       "fuel": {
