@@ -18,11 +18,12 @@
         }
       },
       "oauth_remote": {
-        "description": "Käytä selaimella kirjautumiseen vain omaa Cloudflare Workeriasi. Kirjautumistietosi lähetetään omaan Workeriisi. Voit myös valita manuaalisen OAuth-kirjautumisen.",
+        "title": "Sign in to Stellantis",
+        "description": "The Worker passed setup checks. Credentials will be sent only to your confirmed own Worker. The next browser session may be delayed briefly due to Cloudflare Free limits.",
         "data": {
           "email": "Sähköpostiosoite",
           "password": "Salasana",
-          "oauth_code_url": "Oman Cloudflare Workerisi URL"
+          "oauth_manual_mode": "Käytä manuaalista menetelmää"
         }
       },
       "oauth_manual": {
@@ -57,6 +58,16 @@
         "data": {
           "reconfigure": "Määritä uudelleen"
         }
+      },
+      "oauth_worker": {
+        "title": "Connect your Cloudflare Worker",
+        "description": "Follow the [setup guide](https://github.com/eduarddeboer/stellantis-cloudflare-login/blob/feat/rc2-browser-setup/docs/rc2-browser-setup.md). Use only your own Worker. Home Assistant checks the key, bindings and public login page before asking for vehicle credentials. Leave the key blank to reuse a saved key for the same Worker.",
+        "data": {
+          "oauth_code_url": "Oman Cloudflare Workerisi URL",
+          "oauth_worker_api_key": "Cloudflare Worker API key (only your own Worker)",
+          "oauth_worker_trust_confirm": "I confirm this Worker belongs to my Cloudflare account (login credentials are sent there)",
+          "oauth_manual_mode": "Käytä manuaalista menetelmää"
+        }
       }
     },
     "error": {
@@ -69,7 +80,19 @@
       "get_mqtt_access_token_nok_access": "Virheellinen SMS- tai PIN-koodi",
       "get_mqtt_access_token_nok_maxnbtools": "Liitettyjen laitteiden / vastaanotettujen tekstiviestien raja saavutettu. Nollaa Stellantis-tilisi ja yritä uudelleen.",
       "get_mqtt_access_token_nok_nok_blocked": "PIN-koodi syötetty väärin liian monta kertaa. Aloita konfigurointiprosessi uudelleen.",
-      "get_mqtt_access_token_rate_limit": "MQTT-käyttöoikeuspyyntöjen päiväraja ylitetty (6 per päivä)"
+      "get_mqtt_access_token_rate_limit": "MQTT-käyttöoikeuspyyntöjen päiväraja ylitetty (6 per päivä)",
+      "invalid_worker_url": "Enter your own HTTPS NAME.ACCOUNT.workers.dev URL",
+      "worker_key_required": "Enter your Cloudflare Worker API key.",
+      "worker_key_rejected": "Your Cloudflare Worker rejected the API key (HTTP 401). Check the key and the API_KEY secret in your own Worker.",
+      "worker_owner_confirmation_required": "Confirm that this Cloudflare Worker belongs to you.",
+      "worker_setup_quota": "Cloudflare browser quota reached. Wait before trying again or choose manual OAuth.",
+      "worker_setup_blocked": "Cloudflare blocked the request. Check your own Worker URL and access rules.",
+      "worker_setup_failed": "Could not verify the Worker. Check the deployment and URL, or choose manual OAuth.",
+      "worker_setup_host": "The provider URL or login host is not allowed by the Worker.",
+      "worker_setup_version": "This Worker does not report RC2 setup capabilities. Update your own Worker first.",
+      "worker_setup_bindings": "Browser Run or login rate-limit binding is missing. Check your Cloudflare deployment.",
+      "worker_setup_browser": "The public login form is not ready. Try later or use manual OAuth.",
+      "worker_login_required": "Enter both your email and password, or choose manual OAuth."
     },
     "abort": {
       "already_configured": "Tili on jo käytössä",
@@ -140,17 +163,17 @@
       "command_status": {
         "name": "Käskyn tila",
         "state": {
-          "rate_limit": "Käyttöraja ylitetty (6 per 20 minuuttia)",
-          "not_compatible": "Ei yhteensopiva",
-          "failed": "Epäonnistui",
+          "0": "Suoritettu",
+          "300": "Aikakatkaisu",
+          "422": "Yksityisyys käytössä",
+          "500": "Virhe",
+          "502": "Duplikaatti",
           "900": "Hyväksytty",
           "901": "Ajoneuvon herätys",
           "903": "Yhdistetty autoon",
-          "0": "Suoritettu",
-          "300": "Aikakatkaisu",
-          "500": "Virhe",
-          "502": "Duplikaatti",
-          "422": "Yksityisyys käytössä"
+          "rate_limit": "Käyttöraja ylitetty (6 per 20 minuuttia)",
+          "not_compatible": "Ei yhteensopiva",
+          "failed": "Epäonnistui"
         }
       },
       "fuel": {

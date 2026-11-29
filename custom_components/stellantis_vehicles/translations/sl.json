@@ -18,11 +18,12 @@
         }
       },
       "oauth_remote": {
-        "description": "Za prijavo uporabite samo svoj Cloudflare Worker. Vaši prijavni podatki se pošljejo vašemu Workerju. Izberete lahko tudi ročno prijavo OAuth.",
+        "title": "Sign in to Stellantis",
+        "description": "The Worker passed setup checks. Credentials will be sent only to your confirmed own Worker. The next browser session may be delayed briefly due to Cloudflare Free limits.",
         "data": {
           "email": "E-pošta",
           "password": "Geslo",
-          "oauth_code_url": "URL vašega Cloudflare Workerja"
+          "oauth_manual_mode": "Uporabi ročni način"
         }
       },
       "oauth_manual": {
@@ -57,6 +58,16 @@
         "data": {
           "reconfigure": "Ponovno konfiguriraj"
         }
+      },
+      "oauth_worker": {
+        "title": "Connect your Cloudflare Worker",
+        "description": "Follow the [setup guide](https://github.com/eduarddeboer/stellantis-cloudflare-login/blob/feat/rc2-browser-setup/docs/rc2-browser-setup.md). Use only your own Worker. Home Assistant checks the key, bindings and public login page before asking for vehicle credentials. Leave the key blank to reuse a saved key for the same Worker.",
+        "data": {
+          "oauth_code_url": "URL vašega Cloudflare Workerja",
+          "oauth_worker_api_key": "Cloudflare Worker API key (only your own Worker)",
+          "oauth_worker_trust_confirm": "I confirm this Worker belongs to my Cloudflare account (login credentials are sent there)",
+          "oauth_manual_mode": "Uporabi ročni način"
+        }
       }
     },
     "error": {
@@ -70,7 +81,19 @@
       "get_mqtt_access_token_nok_maxnbtools": "Preseženo število povezanih naprav / prejetih SMS-ov, ponastavite Stellantis račun in poskusite znova",
       "get_mqtt_access_token_nok_nok_blocked": "Preveč napačnih PIN-ov, ponovno zaženite postopek konfiguracije",
       "get_mqtt_access_token_rate_limit": "Presežena omejitev zahtev za MQTT žeton (6 na dan)",
-      "not_loaded": "Integracija še ni naložena, počakajte, da se namestitev zaključi, in poskusite znova"
+      "not_loaded": "Integracija še ni naložena, počakajte, da se namestitev zaključi, in poskusite znova",
+      "invalid_worker_url": "Enter your own HTTPS NAME.ACCOUNT.workers.dev URL",
+      "worker_key_required": "Enter your Cloudflare Worker API key.",
+      "worker_key_rejected": "Your Cloudflare Worker rejected the API key (HTTP 401). Check the key and the API_KEY secret in your own Worker.",
+      "worker_owner_confirmation_required": "Confirm that this Cloudflare Worker belongs to you.",
+      "worker_setup_quota": "Cloudflare browser quota reached. Wait before trying again or choose manual OAuth.",
+      "worker_setup_blocked": "Cloudflare blocked the request. Check your own Worker URL and access rules.",
+      "worker_setup_failed": "Could not verify the Worker. Check the deployment and URL, or choose manual OAuth.",
+      "worker_setup_host": "The provider URL or login host is not allowed by the Worker.",
+      "worker_setup_version": "This Worker does not report RC2 setup capabilities. Update your own Worker first.",
+      "worker_setup_bindings": "Browser Run or login rate-limit binding is missing. Check your Cloudflare deployment.",
+      "worker_setup_browser": "The public login form is not ready. Try later or use manual OAuth.",
+      "worker_login_required": "Enter both your email and password, or choose manual OAuth."
     },
     "abort": {
       "already_configured": "Račun je že konfiguriran",
@@ -147,17 +170,20 @@
       "command_status": {
         "name": "Stanje ukaza",
         "state": {
+          "0": "Zaključeno",
+          "300": "Časovna prekoračitev",
+          "422": "Zasebnost omogočena",
+          "500": "Napaka",
+          "502": "Podvojeno",
+          "506": "Nepodprt telekomunikacijski ponudnik",
+          "507": "Ni GPS pokritosti",
+          "900": "Sprejeto",
+          "901": "Zbujanje vozila",
+          "902": "Preverjanje stanja",
+          "903": "Posredovano",
           "rate_limit": "Preseženo dovoljeno število ukazom (6 na 20 minut)",
           "not_compatible": "Ni združljivo",
           "failed": "Neuspešno",
-          "900": "Sprejeto",
-          "901": "Zbujanje vozila",
-          "903": "Posredovano",
-          "0": "Zaključeno",
-          "300": "Časovna prekoračitev",
-          "500": "Napaka",
-          "502": "Podvojeno",
-          "422": "Zasebnost omogočena",
           "doors_state_unlocked": "Vsa vrata odklenjena",
           "doors_state_locked": "Vsa vrata zaklenjena",
           "doors_discarded_door_open": "Zavrnjeno - vrata so odprta",
@@ -174,10 +200,7 @@
           "charging_discarded_standby": "Zavrnjeno - polnilni sistem v pripravljenosti",
           "charging_discarded_already_ongoing": "Zavrnjeno - že se polni",
           "charging_discarded_communication_problem": "Zavrnjeno - težava s komunikacijo polnilnega sistema",
-          "charging_discarded_sev_not_stop": "Zavrnjeno - motor deluje",
-          "902": "Preverjanje stanja",
-          "507": "Ni GPS pokritosti",
-          "506": "Nepodprt telekomunikacijski ponudnik"
+          "charging_discarded_sev_not_stop": "Zavrnjeno - motor deluje"
         }
       },
       "fuel": {
@@ -285,38 +308,98 @@
       }
     },
     "binary_sensor": {
-      "moving": { "name": "Premikanje" },
-      "doors": { "name": "Vrata" },
-      "door_trunk": { "name": "Prtlažnik" },
-      "door_driver": { "name": "Voznikova vrata" },
-      "door_passenger": { "name": "Sopotnikova vrata" },
-      "door_rear_left": { "name": "Zadnja leva vrata" },
-      "door_rear_right": { "name": "Zadnja desna vrata" },
-      "belt_driver": { "name": "Voznikov varnostni pas" },
-      "belt_passenger": { "name": "Sopotnikov varnostni pas" },
-      "battery_plugged": { "name": "Polnilni kabel" },
-      "battery_charging": { "name": "Polnjenje baterije" },
-      "battery_charging_limit": { "name": "Omejitev polnjenja na 80 %" },
-      "engine": { "name": "Motor" },
-      "preconditioning": { "name": "Predpriprava" },
-      "alarm": { "name": "Alarm" },
-      "privacy": { "name": "Zasebnost" },
-      "remote_commands": { "name": "Oddaljeni ukazi" },
-      "command_pending": { "name": "Ukaz v čakanju" },
-      "daylight": { "name": "Dnevna svetloba" }
+      "moving": {
+        "name": "Premikanje"
+      },
+      "doors": {
+        "name": "Vrata"
+      },
+      "door_trunk": {
+        "name": "Prtlažnik"
+      },
+      "door_driver": {
+        "name": "Voznikova vrata"
+      },
+      "door_passenger": {
+        "name": "Sopotnikova vrata"
+      },
+      "door_rear_left": {
+        "name": "Zadnja leva vrata"
+      },
+      "door_rear_right": {
+        "name": "Zadnja desna vrata"
+      },
+      "belt_driver": {
+        "name": "Voznikov varnostni pas"
+      },
+      "belt_passenger": {
+        "name": "Sopotnikov varnostni pas"
+      },
+      "battery_plugged": {
+        "name": "Polnilni kabel"
+      },
+      "battery_charging": {
+        "name": "Polnjenje baterije"
+      },
+      "battery_charging_limit": {
+        "name": "Omejitev polnjenja na 80 %"
+      },
+      "engine": {
+        "name": "Motor"
+      },
+      "preconditioning": {
+        "name": "Predpriprava"
+      },
+      "alarm": {
+        "name": "Alarm"
+      },
+      "privacy": {
+        "name": "Zasebnost"
+      },
+      "remote_commands": {
+        "name": "Oddaljeni ukazi"
+      },
+      "command_pending": {
+        "name": "Ukaz v čakanju"
+      },
+      "daylight": {
+        "name": "Dnevna svetloba"
+      }
     },
     "button": {
-      "wakeup": { "name": "Zbudi vozilo" },
-      "doors_lock": { "name": "Zakleni vrata" },
-      "doors_unlock": { "name": "Odkleni vrata" },
-      "horn": { "name": "Hupa" },
-      "lights": { "name": "Luči" },
-      "charge_start": { "name": "Začni polnjenje" },
-      "charge_stop": { "name": "Ustavi polnjenje" },
-      "charge_limit_on": { "name": "Vključi omejitev polnjenja na 80 %" },
-      "charge_limit_off": { "name": "Izključi omejitev polnjenja na 80 %" },
-      "preconditioning_start": { "name": "Začni predpripravo" },
-      "preconditioning_stop": { "name": "Ustavi predpripravo" }
+      "wakeup": {
+        "name": "Zbudi vozilo"
+      },
+      "doors_lock": {
+        "name": "Zakleni vrata"
+      },
+      "doors_unlock": {
+        "name": "Odkleni vrata"
+      },
+      "horn": {
+        "name": "Hupa"
+      },
+      "lights": {
+        "name": "Luči"
+      },
+      "charge_start": {
+        "name": "Začni polnjenje"
+      },
+      "charge_stop": {
+        "name": "Ustavi polnjenje"
+      },
+      "charge_limit_on": {
+        "name": "Vključi omejitev polnjenja na 80 %"
+      },
+      "charge_limit_off": {
+        "name": "Izključi omejitev polnjenja na 80 %"
+      },
+      "preconditioning_start": {
+        "name": "Začni predpripravo"
+      },
+      "preconditioning_stop": {
+        "name": "Ustavi predpripravo"
+      }
     },
     "device_tracker": {
       "vehicle": {

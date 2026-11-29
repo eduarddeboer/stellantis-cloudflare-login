@@ -36,12 +36,13 @@
         "description": "Aby uwierzytelnić konto, używana jest zdalna usługa, która w żaden sposób nie przechowuje danych logowania. Alternatywnie możesz użyć metody ręcznej"
       },
       "oauth_remote": {
+        "title": "Sign in to Stellantis",
+        "description": "The Worker passed setup checks. Credentials will be sent only to your confirmed own Worker. The next browser session may be delayed briefly due to Cloudflare Free limits.",
         "data": {
           "email": "Adres e-mail",
-          "oauth_code_url": "Adres URL własnego Cloudflare Workera",
-          "password": "Hasło"
-        },
-        "description": "Do logowania używaj wyłącznie własnego Cloudflare Workera. Dane logowania są wysyłane do Twojego Workera. Możesz też wybrać ręczne logowanie OAuth."
+          "password": "Hasło",
+          "oauth_manual_mode": "Użyj metody ręcznej"
+        }
       },
       "options": {
         "data": {
@@ -55,6 +56,16 @@
       "reconfigure": {
         "data": {
           "reconfigure": "Skonfiguruj ponownie"
+        }
+      },
+      "oauth_worker": {
+        "title": "Connect your Cloudflare Worker",
+        "description": "Follow the [setup guide](https://github.com/eduarddeboer/stellantis-cloudflare-login/blob/feat/rc2-browser-setup/docs/rc2-browser-setup.md). Use only your own Worker. Home Assistant checks the key, bindings and public login page before asking for vehicle credentials. Leave the key blank to reuse a saved key for the same Worker.",
+        "data": {
+          "oauth_code_url": "Adres URL własnego Cloudflare Workera",
+          "oauth_worker_api_key": "Cloudflare Worker API key (only your own Worker)",
+          "oauth_worker_trust_confirm": "I confirm this Worker belongs to my Cloudflare account (login credentials are sent there)",
+          "oauth_manual_mode": "Użyj metody ręcznej"
         }
       }
     },
@@ -74,7 +85,19 @@
       "get_otp_sms": "Błąd podczas pobierania kodu OTP SMS",
       "get_user_info": "Błąd podczas pobierania informacji o użytkowniku",
       "missing_user_info": "Brak informacji o użytkowniku",
-      "not_loaded": "Integracja nie została jeszcze załadowana. Poczekaj na zakończenie konfiguracji i spróbuj ponownie"
+      "not_loaded": "Integracja nie została jeszcze załadowana. Poczekaj na zakończenie konfiguracji i spróbuj ponownie",
+      "invalid_worker_url": "Enter your own HTTPS NAME.ACCOUNT.workers.dev URL",
+      "worker_key_required": "Enter your Cloudflare Worker API key.",
+      "worker_key_rejected": "Your Cloudflare Worker rejected the API key (HTTP 401). Check the key and the API_KEY secret in your own Worker.",
+      "worker_owner_confirmation_required": "Confirm that this Cloudflare Worker belongs to you.",
+      "worker_setup_quota": "Cloudflare browser quota reached. Wait before trying again or choose manual OAuth.",
+      "worker_setup_blocked": "Cloudflare blocked the request. Check your own Worker URL and access rules.",
+      "worker_setup_failed": "Could not verify the Worker. Check the deployment and URL, or choose manual OAuth.",
+      "worker_setup_host": "The provider URL or login host is not allowed by the Worker.",
+      "worker_setup_version": "This Worker does not report RC2 setup capabilities. Update your own Worker first.",
+      "worker_setup_bindings": "Browser Run or login rate-limit binding is missing. Check your Cloudflare deployment.",
+      "worker_setup_browser": "The public login form is not ready. Try later or use manual OAuth.",
+      "worker_login_required": "Enter both your email and password, or choose manual OAuth."
     }
   },
   "entity": {
@@ -137,15 +160,15 @@
       "command_status": {
         "name": "Status polecenia",
         "state": {
-          "not_compatible": "Nie kompatybilne",
+          "0": "Zakończono",
+          "300": "Przekroczono limit czasu",
+          "422": "Tryb prywatności włączony",
+          "500": "Błąd",
+          "502": "Duplikat",
           "900": "Zaakceptowano",
           "901": "Budzenie pojazdu",
           "903": "Przekazano",
-          "0": "Zakończono",
-          "300": "Przekroczono limit czasu",
-          "500": "Błąd",
-          "422": "Tryb prywatności włączony",
-          "502": "Duplikat",
+          "not_compatible": "Nie kompatybilne",
           "failed": "Niepowodzenie",
           "rate_limit": "Przekroczono limit (6 w ciągu 20 minut)"
         }

@@ -22,6 +22,25 @@
           "sms_code": "SMS-kode fra Stellantis",
           "pin_code": "PIN-kode fra kjøretøyets mobilapp"
         }
+      },
+      "oauth_worker": {
+        "title": "Connect your Cloudflare Worker",
+        "description": "Follow the [setup guide](https://github.com/eduarddeboer/stellantis-cloudflare-login/blob/feat/rc2-browser-setup/docs/rc2-browser-setup.md). Use only your own Worker. Home Assistant checks the key, bindings and public login page before asking for vehicle credentials. Leave the key blank to reuse a saved key for the same Worker.",
+        "data": {
+          "oauth_code_url": "Your Cloudflare Worker URL",
+          "oauth_worker_api_key": "Cloudflare Worker API key (only your own Worker)",
+          "oauth_worker_trust_confirm": "I confirm this Worker belongs to my Cloudflare account (login credentials are sent there)",
+          "oauth_manual_mode": "Use the manual method"
+        }
+      },
+      "oauth_remote": {
+        "title": "Sign in to Stellantis",
+        "description": "The Worker passed setup checks. Credentials will be sent only to your confirmed own Worker. The next browser session may be delayed briefly due to Cloudflare Free limits.",
+        "data": {
+          "email": "Email",
+          "password": "Password",
+          "oauth_manual_mode": "Use the manual method"
+        }
       }
     },
     "error": {
@@ -32,7 +51,20 @@
       "get_mqtt_access_token": "Feil ved henting av MQTT-tilgangstoken",
       "get_mqtt_access_token_nok_access": "Ugyldig SMS-kode eller PIN-kode",
       "get_mqtt_access_token_nok_maxnbtools": "Begrensning på tilknyttede enheter / mottatte SMS. Tilbakestill Stellantis-kontoen din og prøv igjen",
-      "get_mqtt_access_token_nok_nok_blocked": "For mange feil PIN-forsøk. Start konfigurasjonsprosessen på nytt"
+      "get_mqtt_access_token_nok_nok_blocked": "For mange feil PIN-forsøk. Start konfigurasjonsprosessen på nytt",
+      "get_oauth_code": "Get oauth code error",
+      "invalid_worker_url": "Enter your own HTTPS NAME.ACCOUNT.workers.dev URL",
+      "worker_key_required": "Enter your Cloudflare Worker API key.",
+      "worker_key_rejected": "Your Cloudflare Worker rejected the API key (HTTP 401). Check the key and the API_KEY secret in your own Worker.",
+      "worker_owner_confirmation_required": "Confirm that this Cloudflare Worker belongs to you.",
+      "worker_setup_quota": "Cloudflare browser quota reached. Wait before trying again or choose manual OAuth.",
+      "worker_setup_blocked": "Cloudflare blocked the request. Check your own Worker URL and access rules.",
+      "worker_setup_failed": "Could not verify the Worker. Check the deployment and URL, or choose manual OAuth.",
+      "worker_setup_host": "The provider URL or login host is not allowed by the Worker.",
+      "worker_setup_version": "This Worker does not report RC2 setup capabilities. Update your own Worker first.",
+      "worker_setup_bindings": "Browser Run or login rate-limit binding is missing. Check your Cloudflare deployment.",
+      "worker_setup_browser": "The public login form is not ready. Try later or use manual OAuth.",
+      "worker_login_required": "Enter both your email and password, or choose manual OAuth."
     },
     "abort": {
       "already_configured": "Kontoen er allerede konfigurert",
@@ -94,15 +126,15 @@
       "command_status": {
         "name": "Kommando-status",
         "state": {
-          "not_compatible": "Ikke kompatibel",
+          "0": "Fullført",
+          "300": "Tidsavbrudd",
+          "422": "Personvern aktivert",
+          "500": "Feil",
+          "502": "Duplikat",
           "900": "Godkjent",
           "901": "Vekker kjøretøyet",
           "903": "Videresendt",
-          "0": "Fullført",
-          "300": "Tidsavbrudd",
-          "500": "Feil",
-          "502": "Duplikat",
-          "422": "Personvern aktivert"
+          "not_compatible": "Ikke kompatibel"
         }
       },
       "fuel": {
