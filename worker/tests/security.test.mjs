@@ -138,6 +138,7 @@ test("login and consent submissions retain exact-host checks", () => {
 test("RC2 validate reports strict authorize policy and binding presence without launching browser", () => {
   const source = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
   const part = source.slice(source.indexOf('if (pathname === "/validate")'), source.indexOf('if (pathname === "/login-page-check")'));
+  assert.ok(part.includes("setup_protocol: 1"));
   assert.ok(part.includes("allowedAuthorizeUrl(body.url"));
   assert.ok(part.includes("Boolean(env.BROWSER)"));
   assert.ok(part.includes('typeof env.LOGIN_RATE_LIMITER?.limit === "function"'));

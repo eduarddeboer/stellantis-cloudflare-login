@@ -250,5 +250,23 @@ class HostPolicyReportTests(unittest.TestCase):
         self.assertIn("Host policy email: peugeot_identity; allowed=False", lines)
         self.assertNotIn("SECRET", "\n".join(lines))
 
+class StrictRC2Tests(unittest.TestCase):
+    def test_strict_configuration_rejects_legacy_or_missing_binding(self):
+        good = {"setup_protocol": 1, "allowed": True, "bindings": {"browser": True, "rate_limiter": True}}
+        self.assertTrue(module.rc2_configuration_ready(200, good))
+        for bad in ({"allowed": True}, {**good, "setup_protocol": True}, {**good, "bindings": {}},
+                    {**good, "bindings": {"browser": True, "rate_limiter": False}}):
+            self.assertFalse(module.rc2_configuration_ready(200, bad))
+        self.assertFalse(module.rc2_configuration_ready(403, good))
+
+    def test_strict_page_never_counts_timeout_or_missing_fields_as_pass(self):
+        good = {"status": "ok", "login_form": True,
+                "host_policy": {k: {"allowed": True} for k in ("navigation", "email", "password", "submit")},
+                "input_readiness": {k: True for k in ("email_enabled", "email_editable", "password_enabled", "password_editable")}}
+        self.assertTrue(module.rc2_page_ready(200, good))
+        self.assertFalse(module.rc2_page_ready(502, good))
+        self.assertFalse(module.rc2_page_ready(200, {**good, "host_policy": {}}))
+        self.assertFalse(module.rc2_page_ready(200, {**good, "input_readiness": {}}))
+
 if __name__ == "__main__":
     unittest.main()

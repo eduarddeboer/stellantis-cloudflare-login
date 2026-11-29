@@ -185,6 +185,8 @@ async def check_worker_setup(session, *, worker_url: str, api_key: str,
     try:
         async with asyncio.timeout(110):
             config = await request("validate")
+            if type(config.get("setup_protocol")) is not int or config["setup_protocol"] != 1:
+                raise WorkerPreflightError("worker_setup_version")
             if config.get("allowed") is not True:
                 raise WorkerPreflightError("worker_setup_host")
             bindings = config.get("bindings")

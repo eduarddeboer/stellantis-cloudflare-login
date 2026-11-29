@@ -2,7 +2,7 @@
 import unittest
 from test_worker_oauth_client import module, FakeResponse, ENDPOINT, API_KEY
 
-CONFIG = {"allowed": True, "bindings": {"browser": True, "rate_limiter": True}}
+CONFIG = {"setup_protocol": 1, "allowed": True, "bindings": {"browser": True, "rate_limiter": True}}
 REPORT = {"status": "ok", "login_form": True,
           "host_policy": {k: {"allowed": True} for k in ("navigation", "email", "password", "submit")},
           "input_readiness": {k: True for k in ("email_enabled", "email_editable", "password_enabled", "password_editable")}}
@@ -34,9 +34,11 @@ class WorkerPreflightTests(unittest.IsolatedAsyncioTestCase):
         for status, payload, reason in [
             (401, {"secret": "SYNTHETIC"}, "worker_key_rejected"),
             (403, {}, "worker_setup_blocked"), (302, {}, "worker_setup_failed"),
-            (200, {"allowed": False}, "worker_setup_host"),
+            (200, {"setup_protocol": 1, "allowed": False}, "worker_setup_host"),
             (200, {"allowed": True}, "worker_setup_version"),
-            (200, {"allowed": True, "bindings": {"browser": True, "rate_limiter": False}}, "worker_setup_bindings"),
+            (200, {**CONFIG, "setup_protocol": True}, "worker_setup_version"),
+            (200, {**CONFIG, "setup_protocol": 2}, "worker_setup_version"),
+            (200, {**CONFIG, "bindings": {"browser": True, "rate_limiter": False}}, "worker_setup_bindings"),
         ]:
             session = SequenceSession([FakeResponse(status, payload)])
             with self.assertRaisesRegex(module.WorkerPreflightError, "^"+reason+"$"):

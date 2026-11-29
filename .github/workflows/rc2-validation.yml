@@ -1,0 +1,27 @@
+name: RC2 combined offline acceptance
+# One opt-in branch only; no runner on regular development commits.
+on:
+  push:
+    branches: [validation/rc2]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Run combined credential-free offline suite
+        run: bash scripts/check_rc2.sh "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rc2-offline-candidate
+          path: dist/stellantis_vehicles.zip
+          retention-days: 7
+          if-no-files-found: error

@@ -163,7 +163,27 @@ def safe_report(status: int, data: dict) -> list[str]:
     return report
 
 
-def main() -> int:
+def rc2_configuration_ready(status: int, data: dict) -> bool:
+    """Strict, credential-free readiness; protocol is not proof of source SHA."""
+    bindings = data.get("bindings")
+    return (status == 200 and type(data.get("setup_protocol")) is int
+            and data["setup_protocol"] == 1 and data.get("allowed") is True
+            and isinstance(bindings, dict)
+            and bindings.get("browser") is True and bindings.get("rate_limiter") is True)
+
+
+def rc2_page_ready(status: int, data: dict) -> bool:
+    policy, readiness = data.get("host_policy"), data.get("input_readiness")
+    return (status == 200 and data.get("status") == "ok" and data.get("login_form") is True
+            and isinstance(policy, dict) and all(
+                isinstance(policy.get(k), dict) and policy[k].get("allowed") is True
+                for k in ("navigation", "email", "password", "submit"))
+            and isinstance(readiness, dict) and all(
+                readiness.get(k) is True for k in
+                ("email_enabled", "email_editable", "password_enabled", "password_editable")))
+
+
+def main(strict_rc2: bool = False) -> int:
     print("Stellantis staging: credential-free read-only diagnosis")
     print("Only your own *.workers.dev Worker. No Peugeot email or password.")
     worker = normalized_worker_url(input("Own staging Worker HTTPS URL: ").strip())
@@ -190,6 +210,14 @@ def main() -> int:
             print("STOP: read-only page inspection skipped (host not allowlisted)")
             return 1
 
+        if strict_rc2:
+            if not rc2_configuration_ready(status, data):
+                print("FAIL: RC2 protocol or required binding missing")
+                return 1
+            print("RC2 setup protocol: 1")
+            print("Browser Run binding present: True")
+            print("Rate Limiting binding present: True")
+
         status, data = inspect(worker, secret, "/login-page-check", url)
         for line in safe_report(status, data):
             print(line)
@@ -205,6 +233,13 @@ def main() -> int:
         if status not in (200, 502):
             print("STOP: public page inspection returned unexpected status")
             return 1
+        if strict_rc2:
+            if not rc2_page_ready(status, data):
+                print("FAIL: RC2 public login page is not ready")
+                return 1
+            print("RC2 CREDENTIAL-FREE PREFLIGHT: PASS")
+            print("Actual login, deployed source identity and Free CPU limits remain unverified.")
+            return 0
     except (ValueError, KeyError, TypeError):
         print("STOP: cannot complete the read-only staging check safely")
         return 1
@@ -216,4 +251,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rc2", action="store_true", help="Require strict RC2 protocol, bindings and public form readiness")
+    sys.exit(main(strict_rc2=parser.parse_args().rc2))

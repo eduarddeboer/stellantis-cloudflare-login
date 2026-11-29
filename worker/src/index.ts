@@ -115,6 +115,7 @@ export default {
         return failure("Expected login URL only", 400);
       }
       return reply({
+        setup_protocol: 1,
         allowed: allowedAuthorizeUrl(body.url, env.ALLOWED_LOGIN_HOSTS || ""),
         bindings: {
           browser: Boolean(env.BROWSER),
