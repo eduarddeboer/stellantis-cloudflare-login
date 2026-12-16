@@ -59,6 +59,23 @@
           "reconfigure": "Reconfigure"
         }
       },
+      "leapmotor": {
+        "description": "Use a **second Leapmotor account** with the vehicle shared to it (all permissions, permanent): Leapmotor allows one session per account, so using the account of the official app here logs the app out.\n\nThe vehicle PIN is only needed for remote commands; leave it empty for a read-only vehicle.",
+        "data": {
+          "email": "Email",
+          "password": "Password",
+          "pin_code": "Vehicle PIN (optional)"
+        }
+      },
+      "uconnect": {
+        "description": "Choose the brand and region of the official app the account belongs to (Fiat, Jeep, Alfa Romeo, ...). Abarth and Lancia vehicles use the Fiat app.\n\nThe vehicle PIN is only needed for remote commands; leave it empty for a read-only vehicle.",
+        "data": {
+          "uconnect_brand": "Brand and region",
+          "email": "Email",
+          "password": "Password",
+          "pin_code": "Vehicle PIN (optional)"
+        }
+      },
       "oauth_worker": {
         "title": "Connect your Cloudflare Worker",
         "description": "Follow the [setup guide](https://github.com/eduarddeboer/stellantis-cloudflare-login/blob/feat/rc2-browser-setup/docs/rc2-browser-setup.md). Use only your own Worker. Home Assistant checks the key, bindings and public login page before asking for vehicle credentials. Leave the key blank to reuse a saved key for the same Worker.",
@@ -72,10 +89,6 @@
     },
     "error": {
       "get_oauth_code": "Get oauth code error",
-      "invalid_worker_url": "Enter your own HTTPS NAME.ACCOUNT.workers.dev URL",
-      "worker_key_required": "Enter your Cloudflare Worker API key.",
-      "worker_key_rejected": "Your Cloudflare Worker rejected the API key (HTTP 401). Check the key and the API_KEY secret in your own Worker.",
-      "worker_owner_confirmation_required": "Confirm that this Cloudflare Worker belongs to you.",
       "get_access_token": "Get access token error",
       "get_user_info": "Get user info error",
       "missing_user_info": "Missing user info error",
@@ -86,6 +99,15 @@
       "get_mqtt_access_token_nok_nok_blocked": "Limit of wrong PIN used, restart the configuration process",
       "get_mqtt_access_token_rate_limit": "Rate limit of mqtt access token request exceeded (6 per day)",
       "not_loaded": "Integration is not loaded yet, wait for setup to finish and try again",
+      "leapmotor_login": "Leapmotor refused the email or password",
+      "leapmotor_certificate": "The Leapmotor app certificate could not be downloaded or is not valid, see the log",
+      "leapmotor_connection": "Could not reach the Leapmotor cloud, see the log",
+      "uconnect_login": "Uconnect refused the email or password: check them, and the brand and region",
+      "uconnect_connection": "Could not reach the Uconnect cloud, see the log",
+      "invalid_worker_url": "Enter your own HTTPS NAME.ACCOUNT.workers.dev URL",
+      "worker_key_required": "Enter your Cloudflare Worker API key.",
+      "worker_key_rejected": "Your Cloudflare Worker rejected the API key (HTTP 401). Check the key and the API_KEY secret in your own Worker.",
+      "worker_owner_confirmation_required": "Confirm that this Cloudflare Worker belongs to you.",
       "worker_setup_quota": "Cloudflare browser quota reached. Wait before trying again or choose manual OAuth.",
       "worker_setup_blocked": "Cloudflare blocked the request. Check your own Worker URL and access rules.",
       "worker_setup_failed": "Could not verify the Worker. Check the deployment and URL, or choose manual OAuth.",
@@ -440,6 +462,15 @@
       },
       "battery_values_correction": {
         "name": "Battery values correction"
+      },
+      "avg_speed_correction": {
+        "name": "Average speed correction"
+      },
+      "battery_preheating": {
+        "name": "Battery preheating"
+      },
+      "battery_charging_schedule": {
+        "name": "Scheduled charging"
       }
     },
     "text": {
@@ -459,6 +490,12 @@
     },
     "command_not_sent": {
       "message": "Cannot send \"{name}\" to the vehicle. See the log for details."
+    },
+    "command_refused": {
+      "message": "The vehicle did not accept the command: {reason}"
+    },
+    "charging_plan_incomplete": {
+      "message": "The vehicle did not report its whole charging plan, so the charge limit cannot be changed safely. Set it once from the Leapmotor app and try again."
     }
   },
   "common": {
@@ -487,6 +524,30 @@
         "oauth": "Re-authenticate your account",
         "remote_commands": "Configure remote commands (E-remote or Connect Plus required)",
         "options": "Global preferences"
+      }
+    },
+    "uconnect_brand": {
+      "options": {
+        "alfa_romeo_asia": "Alfa Romeo - Asia",
+        "alfa_romeo_eu": "Alfa Romeo - Europe",
+        "alfa_romeo_us_canada": "Alfa Romeo - United States and Canada",
+        "chrysler_canada": "Chrysler - Canada",
+        "chrysler_us": "Chrysler - United States",
+        "dodge_us": "Dodge - United States",
+        "fiat_asia": "Fiat - Asia",
+        "fiat_canada": "Fiat - Canada",
+        "fiat_eu": "Fiat - Europe",
+        "fiat_latam": "Fiat - Latin America",
+        "fiat_us": "Fiat - United States",
+        "jeep_asia": "Jeep - Asia",
+        "jeep_eu": "Jeep - Europe",
+        "jeep_latam": "Jeep - Latin America",
+        "jeep_us": "Jeep - United States",
+        "maserati_asia": "Maserati - Asia",
+        "maserati_eu": "Maserati - Europe",
+        "maserati_us_canada": "Maserati - United States and Canada",
+        "ram_latam": "Ram - Latin America",
+        "ram_us": "Ram - United States"
       }
     }
   }

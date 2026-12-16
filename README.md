@@ -1,3 +1,5 @@
+> **Development branch: 1.0-alpha.1 / upstream 2026.12.1. Not for installation or production.** See [migration and acceptance](docs/v1-migration.md). The RC1/RC2 information below is historical; previous validation does not qualify this branch.
+
 # Stellantis Cloudflare Login
 
 **Experimental community release candidate — do not use on production Home Assistant.**

@@ -1,4 +1,4 @@
-import asyncio
+import inspect
 import json
 import logging
 from collections import deque
@@ -13,7 +13,10 @@ from homeassistant.util import dt
 
 from .exceptions import RateLimitException
 from .const import (
-    FIELD_ANONYMIZE_LOGS,
+    FIELD_ANONYMIZE_LOGS
+)
+
+from .client.psa.const import (
     MQTT_RESP_DATA_ERROR_CODES,
     MQTT_CHARGING_RESP_DATA_ERROR_CODES
 )
@@ -26,6 +29,14 @@ def get_datetime(date = None):
     if date.tzinfo != UTC:
         date = date.astimezone(UTC)
     return date.astimezone(dt.get_default_time_zone())
+
+def format_utc_z(date:datetime) -> str:
+    """ Format a datetime as UTC "YYYY-MM-DDTHH:MM:SSZ".
+
+    Used for dates sent in URLs: an isoformat() offset such as "+01:00" is
+    sent unencoded and its "+" is decoded as a space by the server.
+    """
+    return date.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 def datetime_from_isoformat(string):
     return get_datetime(datetime.fromisoformat(string))
@@ -148,7 +159,7 @@ def log_call(func):
     logger = logging.getLogger(func.__module__)
     name = func.__name__
 
-    if asyncio.iscoroutinefunction(func):
+    if inspect.iscoroutinefunction(func):
         @wraps(func)
         async def wrapper(*args, **kwargs):
             logger.debug("---------- START %s", name)
@@ -262,7 +273,7 @@ class SensitiveDataFilter(logging.Filter):
       registering every token value seen.
     """
 
-    MASKED_ENTRY_KEYS = ("access_token", "refresh_token", "oauth_code", "customer_id", "text_abrp_token", "oauth_worker_api_key")
+    MASKED_ENTRY_KEYS = ("access_token", "refresh_token", "oauth_code", "customer_id", "text_abrp_token", "password", "pin_code", "email", "oauth_worker_api_key")
     CUSTOM_VALUES_LIMIT = 128
     REDACT_KEYS = ("lastPosition", "coordinates", "latitude", "longitude", "tlm", "notification_url")
     _PAGE_TOKEN_RE = re.compile(r"(pageToken=)[^&\"'\s]+")

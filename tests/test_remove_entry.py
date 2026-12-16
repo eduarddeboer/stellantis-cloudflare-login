@@ -40,7 +40,8 @@ class RemovalOwnerTests(unittest.IsolatedAsyncioTestCase):
             "HomeAssistant": object, "ConfigEntry": object,
             "DOMAIN": "stellantis_vehicles", "SOURCE_IGNORE": "ignore",
             "OTP_FILENAME": "{#customer_id#}_otp.pickle",
-            "INTEGRATION_VERSION": 20261003,
+            "INTEGRATION_VERSION": 20261201,
+            "CARD_URL": "/stellantis_vehicles/2026.12.1-beta.1001/stellantis-vehicle-card.js",
             "_LOGGER": logging.getLogger("stellantis_test_removal"),
             "vehicle_removed_issue_id": lambda vin: f"vehicle_removed_{vin}",
         }

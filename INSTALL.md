@@ -1,3 +1,5 @@
+> **Development branch: 1.0-alpha.1 / upstream 2026.12.1. Not for installation or production.** See [migration and acceptance](docs/v1-migration.md). The RC1/RC2 information below is historical; previous validation does not qualify this branch.
+
 # Installation — 2026.10.3-rc.1 candidate
 
 **Experimental, not production-supported.** RC1 is not yet published. These instructions describe the technical test installation, not a verified one-click installation. Browser-only onboarding and Cloudflare Free acceptance are RC2 work.

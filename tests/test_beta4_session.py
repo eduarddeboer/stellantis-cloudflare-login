@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import AsyncMock
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "custom_components/stellantis_vehicles/stellantis.py"
+SOURCE = ROOT / "custom_components/stellantis_vehicles/client/psa/client.py"
 
 class WorkerSessionTests(unittest.IsolatedAsyncioTestCase):
     async def exercise(self, failure=None):
