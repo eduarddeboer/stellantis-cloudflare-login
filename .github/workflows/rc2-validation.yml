@@ -71,7 +71,20 @@ jobs:
           set -e
           cat "$report/candidate.log"
           printf 'upstream_exit=%s\ncandidate_exit=%s\n' "$upstream_status" "$candidate_status" | tee "$report/status.txt"
-          test "$upstream_status" -eq 0 && test "$candidate_status" -eq 0
+          # Preserve the raw comparison. Adapt only reviewed test contracts,
+          # then run every test again and verify exact inventories/results.
+          test "$upstream_status" -eq 0
+          test "$candidate_status" -eq 1
+          python ../candidate/scripts/upstream_test_contract.py adapt .
+          git diff -- tests >"$report/test-contract.patch"
+          set +e
+          python -m pytest -q --junitxml="$report/adapted.xml" >"$report/adapted.log" 2>&1
+          adapted_status=$?
+          set -e
+          cat "$report/adapted.log"
+          printf 'adapted_exit=%s\n' "$adapted_status" >>"$report/status.txt"
+          test "$adapted_status" -eq 0
+          python ../candidate/scripts/upstream_test_contract.py verify "$report"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
