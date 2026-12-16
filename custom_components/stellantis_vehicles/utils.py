@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from time import monotonic, process_time
 from functools import wraps
 import re
+from urllib.parse import unquote_plus
 import weakref
 from typing import Any, Dict
 
@@ -87,15 +88,20 @@ def vehicle_removed_issue_id(vin:str) -> str:
     return f"vehicle_removed_{vin}"
 
 def extract_oauth_code(value:str) -> str:
-    """Return only the authorization code.
+    """Extract a raw authorization code for the form-encoded token POST.
 
-    Users paste the redirect URL, `code=...&scope=...` or `<code>&scope=...`;
-    a stray `scope` makes the token endpoint reject the request. The code is
-    returned as pasted (still percent-encoded), as it goes into a query string.
+    A redirect URL or copied query fragment is already URL-encoded, so
+    decode its code exactly once before aiohttp encodes the form. A bare
+    code is treated as an opaque, already-decoded value. The Worker returns
+    a decoded code directly and does not call this manual-input helper.
     """
     value = value.strip()
     match = re.search(r"(?:^|[?&])code=([^&#\s]+)", value)
-    return match.group(1) if match else value.split("&", 1)[0]
+    if match:
+        return unquote_plus(match.group(1))
+    if "&" in value:
+        return unquote_plus(value.split("&", 1)[0])
+    return value
 
 def resolve_mqtt_resp_data_error(service:str | None, resp_data:dict[str, Any], default:str) -> str:
     """ Failure reason from the resp_data of an MQTT command response, or default when it has none. """

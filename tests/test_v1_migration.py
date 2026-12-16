@@ -30,6 +30,29 @@ class V1MigrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((COMPONENT / "configs.json").exists())
         self.assertFalse((COMPONENT / "otp").exists())
 
+    def test_manual_callback_decoded_once_before_form_encoding(self):
+        import re
+        from urllib.parse import unquote_plus, urlencode, parse_qs
+
+        path = COMPONENT / "utils.py"
+        tree = ast.parse(path.read_text())
+        method = next(n for n in tree.body if isinstance(n, ast.FunctionDef)
+                      and n.name == "extract_oauth_code")
+        ns = {"re": re, "unquote_plus": unquote_plus}
+        exec(compile(ast.Module(body=[method], type_ignores=[]), str(path), "exec"), ns)
+        extract = ns["extract_oauth_code"]
+        expected = "A+B%2F/"
+        for value in (
+            "mypeugeot://oauth2redirect/nl?code=A%2BB%252F%2F&scope=openid",
+            "code=A%2BB%252F%2F&scope=openid",
+            "A%2BB%252F%2F&scope=openid",
+            expected,
+        ):
+            with self.subTest(value=value):
+                code = extract(value)
+                self.assertEqual(code, expected)
+                self.assertEqual(parse_qs(urlencode({"code": code}))["code"], [expected])
+
     async def test_psa_authorization_code_exchange_uses_upstream_form_post(self):
         path = COMPONENT / "client/psa/client.py"
         tree = ast.parse(path.read_text())

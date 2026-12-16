@@ -16,6 +16,10 @@
 - The tree inventory contains every upstream integration file; fork extras are the two license files and existing Worker client. The old monolith and relocated root modules are removed from this branch only.
 - Do not delete the live HA config entry or duplicate the integration. No production account login during offline work.
 
+### Manual OAuth encoding boundary
+
+The new upstream form POST encodes its data itself, while the old manual callback parser returned percent-encoded codes. A callback containing e.g. `%2B` would be double-encoded to `%252B`. Decode a callback or query fragment once at the existing `extract_oauth_code` owner; bare values are explicitly treated as raw. Worker codes are already decoded via URLSearchParams and must not be decoded again. A synthetic round-trip regression test covers this contract; live provider acceptance remains pending.
+
 ## Acceptance gates — pending on this candidate
 
 1. Inspect upstream/fork diff and relocated imports, including code encoding at the form POST boundary, config migrations, Uconnect/Leapmotor behavior, and diagnostic/log secret handling. Run upstream tests plus all existing local tests with supported HA/Python versions; review failures, never suppress them.
