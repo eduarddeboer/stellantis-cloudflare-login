@@ -156,6 +156,9 @@ class ControlOwnershipTests(unittest.TestCase):
                 self.assertEqual(set(credentials), {"email", "password", "oauth_manual_mode"})
                 self.assertNotIn("oauth_remote_link", remote.get("description", ""))
                 self.assertIn("oauth_code_url", remote.get("data", {}))
+                self.assertIn("{worker_setup_doc_link}", remote["description"])
+                self.assertNotIn("https://", remote["description"])
+                self.assertNotIn("http://", remote["description"])
 
 
 
@@ -183,6 +186,7 @@ class ConfigFlowReauthTests(unittest.IsolatedAsyncioTestCase):
             "check_worker_setup": cls.preflight, "aiohttp": SimpleNamespace(ClientSession=Session),
             "asyncio": SimpleNamespace(sleep=cls.sleep), "monotonic": lambda: 100.0,
             "OAUTH_WORKER_SCHEMA": lambda url=None: {"url": url},
+            "TRANSLATION_PLACEHOLDERS": {"worker_setup_doc_link": "https://example.invalid/setup"},
             "OAUTH_REMOTE_SCHEMA": lambda email=None: {"email": email},
         }
         exec(compile(ast.Module(body=methods, type_ignores=[]), "<flow>", "exec"), ns)
@@ -218,6 +222,7 @@ class ConfigFlowReauthTests(unittest.IsolatedAsyncioTestCase):
     async def test_direct_credential_step_without_preflight_is_blocked(self):
         result = await self.flow.async_step_oauth_remote({"email": "dummy", "password": "dummy"})
         self.assertEqual(result["step_id"], "oauth_worker")
+        self.assertEqual(result["description_placeholders"], {"worker_setup_doc_link": "https://example.invalid/setup"})
         self.flow.stellantis.get_oauth_code.assert_not_called()
 
     async def test_success_preflight_then_credentials(self):

@@ -304,6 +304,7 @@ class StellantisVehiclesConfigFlow(ConfigFlow, domain=DOMAIN):
     def _worker_setup_form(self, worker_url=None, errors=None):
         return self.async_show_form(
             step_id="oauth_worker", data_schema=OAUTH_WORKER_SCHEMA(worker_url),
+            description_placeholders={"worker_setup_doc_link": TRANSLATION_PLACEHOLDERS["worker_setup_doc_link"]},
             errors=errors or {},
         )
 

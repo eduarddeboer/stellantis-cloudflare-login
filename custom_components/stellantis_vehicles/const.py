@@ -428,6 +428,7 @@ BINARY_SENSORS_DEFAULT = {
 }
 
 TRANSLATION_PLACEHOLDERS = {
+    "worker_setup_doc_link": "https://github.com/eduarddeboer/stellantis-cloudflare-login/blob/feat/v1-upstream-2026.12.1/docs/rc2-browser-setup.md",
     "oauth_remote_link": "https://github.com/andreadegiovine/homeassistant-stellantis-vehicles-worker-v2",
     "oauth_token_doc_link": "https://github.com/andreadegiovine/homeassistant-stellantis-vehicles?tab=readme-ov-file#oauth2-code",
     "otp_nokmaxnbtools_doc_link": "https://github.com/andreadegiovine/homeassistant-stellantis-vehicles?tab=readme-ov-file#otp-error---nokmaxnbtools"

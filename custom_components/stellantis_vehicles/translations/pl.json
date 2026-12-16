@@ -60,7 +60,7 @@
       },
       "oauth_worker": {
         "title": "Connect your Cloudflare Worker",
-        "description": "Follow the [setup guide](https://github.com/eduarddeboer/stellantis-cloudflare-login/blob/feat/rc2-browser-setup/docs/rc2-browser-setup.md). Use only your own Worker. Home Assistant checks the key, bindings and public login page before asking for vehicle credentials. Leave the key blank to reuse a saved key for the same Worker.",
+        "description": "Follow the [setup guide]({worker_setup_doc_link}). Use only your own Worker. Home Assistant checks the key, bindings and public login page before asking for vehicle credentials. Leave the key blank to reuse a saved key for the same Worker.",
         "data": {
           "oauth_code_url": "Adres URL własnego Cloudflare Workera",
           "oauth_worker_api_key": "Cloudflare Worker API key (only your own Worker)",

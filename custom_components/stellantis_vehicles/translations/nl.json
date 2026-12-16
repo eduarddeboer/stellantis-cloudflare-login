@@ -61,7 +61,7 @@
       },
       "oauth_worker": {
         "title": "Verbinding met je Cloudflare Worker",
-        "description": "Volg de [installatiehandleiding](https://github.com/eduarddeboer/stellantis-cloudflare-login/blob/feat/rc2-browser-setup/docs/rc2-browser-setup.md). Gebruik uitsluitend je eigen Worker. Home Assistant controleert de sleutel, bindings en publieke inlogpagina zonder je Stellantis-inloggegevens. Bij dezelfde eerder ingestelde Worker mag de sleutel leeg blijven.",
+        "description": "Volg de [installatiehandleiding]({worker_setup_doc_link}). Gebruik uitsluitend je eigen Worker. Home Assistant controleert de sleutel, bindings en publieke inlogpagina zonder je Stellantis-inloggegevens. Bij dezelfde eerder ingestelde Worker mag de sleutel leeg blijven.",
         "data": {
           "oauth_code_url": "URL van je eigen Cloudflare Worker",
           "oauth_worker_api_key": "Cloudflare Worker API-sleutel (uitsluitend jouw eigen Worker)",
