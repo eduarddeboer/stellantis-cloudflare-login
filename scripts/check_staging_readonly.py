@@ -17,8 +17,8 @@ from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parents[1]
-CONFIGS = ROOT / "custom_components" / "stellantis_vehicles" / "configs.json"
-CONSTANTS = ROOT / "custom_components" / "stellantis_vehicles" / "const.py"
+CONFIGS = ROOT / "custom_components" / "stellantis_vehicles" / "client" / "psa" / "configs.json"
+CONSTANTS = ROOT / "custom_components" / "stellantis_vehicles" / "client" / "psa" / "const.py"
 WORKER_CLIENT = ROOT / "custom_components" / "stellantis_vehicles" / "worker_oauth_client.py"
 # Public, non-sensitive UA verified with the existing staging Worker.
 USER_AGENT = "stellantis-staging-check/1.0"

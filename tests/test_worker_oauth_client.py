@@ -127,7 +127,7 @@ class WorkerClientTests(unittest.IsolatedAsyncioTestCase):
 
 class ControlOwnershipTests(unittest.TestCase):
     def test_ha_remote_login_has_no_legacy_http_post(self):
-        path = ROOT / "custom_components/stellantis_vehicles/stellantis.py"
+        path = ROOT / "custom_components/stellantis_vehicles/client/psa/client.py"
         tree = ast.parse(path.read_text(encoding="utf-8"))
         owner = next(c for c in tree.body if isinstance(c, ast.ClassDef) and c.name == "StellantisOauth")
         get_code = next(f for f in owner.body if isinstance(f, ast.AsyncFunctionDef) and f.name == "get_oauth_code")
@@ -137,7 +137,7 @@ class ControlOwnershipTests(unittest.TestCase):
         self.assertIn("get_code_from_worker", {n.func.id for n in ast.walk(get_code) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)})
 
     def test_no_default_third_party_worker(self):
-        constants = (ROOT / "custom_components/stellantis_vehicles/const.py").read_text(encoding="utf-8")
+        constants = (ROOT / "custom_components/stellantis_vehicles/client/psa/const.py").read_text(encoding="utf-8")
         self.assertNotIn("onrender.com", constants)
         flow = (ROOT / "custom_components/stellantis_vehicles/config_flow.py").read_text(encoding="utf-8")
         self.assertIn("vol.Optional(FIELD_OAUTH_CODE_URL, default=default_oauth_code_url or", flow)
@@ -460,7 +460,7 @@ class OfflineOAuthRefreshTests(unittest.IsolatedAsyncioTestCase):
         super().setUpClass()
         import copy
         from datetime import datetime, timedelta
-        file = ROOT / "custom_components" / "stellantis_vehicles" / "stellantis.py"
+        file = ROOT / "custom_components" / "stellantis_vehicles" / "client" / "psa" / "client.py"
         tree = ast.parse(file.read_text(encoding="utf-8"))
         names = {"refresh_oauth_token_request", "_refresh_oauth_token_request"}
         methods = []
@@ -572,7 +572,7 @@ class OAuthHttpPrivacyTests(unittest.TestCase):
         import logging
         from urllib.parse import urlsplit
 
-        path = ROOT / "custom_components" / "stellantis_vehicles" / "stellantis.py"
+        path = ROOT / "custom_components" / "stellantis_vehicles" / "client" / "psa" / "client.py"
         tree = ast.parse(path.read_text(encoding="utf-8"))
         selected = [copy.deepcopy(n) for n in tree.body if isinstance(n, ast.FunctionDef)
                     and n.name in ("_safe_http_endpoint", "_log_http_exchange")]
@@ -623,7 +623,7 @@ class OAuthHttpPrivacyTests(unittest.TestCase):
         self.assertEqual(self.safe_endpoint("broken-url?token=FAKE-ONLY-TEST"), "<invalid-endpoint>")
 
     def test_http_failure_logs_never_log_raw_url_headers_response_or_exception(self):
-        src = (ROOT / "custom_components" / "stellantis_vehicles" / "stellantis.py")
+        src = (ROOT / "custom_components" / "stellantis_vehicles" / "client" / "psa" / "client.py")
         tree = ast.parse(src.read_text(encoding="utf-8"))
         owner = next(c for c in tree.body if isinstance(c, ast.ClassDef)
                      and c.name == "StellantisBase")

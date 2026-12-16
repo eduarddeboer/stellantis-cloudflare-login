@@ -1,4 +1,3 @@
-import asyncio
 import logging
 import re
 from datetime import datetime, timedelta, UTC
@@ -21,17 +20,16 @@ from homeassistant.const import ( STATE_UNAVAILABLE, STATE_UNKNOWN, STATE_ON, ST
 from homeassistant.exceptions import ( ConfigEntryAuthFailed, HomeAssistantError, ServiceValidationError )
 from homeassistant.helpers import issue_registry as ir
 
-from .mqtt_event import event_content
-from .utils import ( time_from_pt_string, get_datetime, date_from_pt_string, time_from_string, parse_timestamp, rate_limit, log_call, parse_vehicle_rights, vehicle_removed_issue_id, SENSITIVE_DATA_FILTER )
-from .exceptions import CommunicationError, RateLimitException
+from .utils import ( time_from_pt_string, get_datetime, date_from_pt_string, time_from_string, parse_timestamp, log_call, vehicle_removed_issue_id, SENSITIVE_DATA_FILTER )
 
 from .const import (
     DOMAIN,
-    SUPPORTED_FEATURES_RETRY_DELAYS,
+    CLIENT_SPECIFIC_ENTITIES,
     FIELD_MOBILE_APP,
     VEHICLE_TYPE_ELECTRIC,
     VEHICLE_TYPE_HYBRID,
     UPDATE_INTERVAL,
+    TRIP_MIN_DISTANCE,
     EMPTY_STATUS_LIMIT,
     COMMAND_HISTORY_LIMIT,
     COMMAND_STATUS_STILL_IN_PROGRESS,
@@ -46,20 +44,16 @@ _LOGGER = logging.getLogger(__name__)
 # (issue #414, PR #593).
 _LOGGER.addFilter(SENSITIVE_DATA_FILTER)
 
-# Event fields overlaid onto the REST data, grouped by the REST section they
-# update. Freshness is tracked per group (see _track_mqtt_changes), so every
-# field _overlay_mqtt_state writes must be covered here.
-_MQTT_OVERLAY_GROUPS = {
-    "charging": lambda event: ((event.get("charging") or {}).get("hmi_state_code"), (event.get("charging") or {}).get("plugged")),
-    "doors": lambda event: (event.get("doors") or {}).get("locking_state_code"),
-    "preconditioning": lambda event: (event.get("preconditioning") or {}).get("status_code"),
-    "door_opening": lambda event: (event.get("doors") or {}).get("open"),
-}
-
-
 class StellantisVehicleCoordinator(DataUpdateCoordinator):
+    # Seconds between two polls of the vehicle, unless the user sets another
+    # refresh interval.
+    default_update_interval = UPDATE_INTERVAL
+    # Whether the last trip is built from the statuses (see _track_trip),
+    # for clients whose cloud has no trips service.
+    builds_trips = False
+
     def __init__(self, hass:HomeAssistant, config, vehicle, stellantis, translations, config_entry) -> None:
-        super().__init__(hass, _LOGGER, config_entry=config_entry, name = DOMAIN, update_interval=timedelta(seconds=UPDATE_INTERVAL))
+        super().__init__(hass, _LOGGER, config_entry=config_entry, name = DOMAIN, update_interval=timedelta(seconds=self.default_update_interval))
 
         self._hass = hass
         self._translations = translations
@@ -67,70 +61,60 @@ class StellantisVehicleCoordinator(DataUpdateCoordinator):
         self._vehicle = vehicle
         self._stellantis = stellantis
         self._sensors = {}
-        # Last accepted MQTT vehicle event (see apply_mqtt_event) and the
-        # ordering/freshness state that goes with it.
-        self._mqtt_state = {}
-        self._mqtt_last_key = None
-        self._mqtt_changed_at:dict[str, datetime | None] = {}
         self._commands_history = {}
         self._disabled_commands = []
+        # Trip in progress (see _track_trip): where and when it started, top speed so far.
+        self._trip: dict[str, Any] | None = None
         # action_id of the command currently blocking further remote
         # commands, or None while none is blocking. Set as soon as that
         # command is sent and cleared once it reaches a final status.
         self._pending_action_id: str | None = None
         self._last_trip = None
 #        self._total_trip = None
-        self._manage_charge_limit_sent = False
         self._phase_offset = 0
-        self._privacy_full_logged = False
         self._empty_status_count = 0
         self._vehicle_removed = False
-        # Set once the maintenance endpoint has returned an empty result, so it
-        # is not polled again for the lifetime of this coordinator (issue #623:
-        # some vehicles 404 on every request and flooded the logs).
-        self._maintenance_unsupported = False
-        # Remote services the vehicle's subscription covers, keyed by "fds"
-        # code; None until async_lookup_supported_features has succeeded.
+        # Remote services the vehicle's subscription covers; None until
+        # async_lookup_supported_features has succeeded (if the client has one).
         self._supported_features: dict[str, dict[str, Any]] | None = None
 
     @property
     def supported_features(self) -> dict[str, dict[str, Any]] | None:
-        """ Remote services the vehicle's subscription covers, keyed by "fds" code.
+        """ Remote services the vehicle's subscription covers.
 
         None means unknown (lookup pending or failed), {} means no services; a
         caller gating on this must treat None as "allowed".
         """
         return self._supported_features
 
-    @log_call
     async def async_lookup_supported_features(self) -> None:
-        """ Look up the remote services the vehicle's subscription covers.
+        """ Look up the remote services the vehicle supports. Nothing to look up by default. """
 
-        Only shown in the diagnostics for now, nothing depends on it yet, so a
-        failure is logged and otherwise ignored. Communication errors are
-        retried with a growing delay; an auth failure is not, as it is not
-        raised inside setup or an update and so cannot start a reauth flow.
-        """
-        for delay in (*SUPPORTED_FEATURES_RETRY_DELAYS, None):
-            try:
-                response = await self._stellantis.get_vehicle_rights(self._vehicle)
-            except ConfigEntryAuthFailed as err:
-                _LOGGER.warning("Could not look up the vehicle's supported features: %s", err)
-                return
-            except (CommunicationError, RateLimitException) as err:
-                if delay is None:
-                    _LOGGER.warning("Could not look up the vehicle's supported features: %s", err)
-                    return
-                _LOGGER.debug("Supported features lookup failed, retrying in %s s: %s", delay, err)
-                await asyncio.sleep(delay)
-            else:
-                self._supported_features = parse_vehicle_rights(response)
-                _LOGGER.debug("Supported features: %s", self._supported_features)
-                return
+    def diagnostics(self) -> dict[str, Any]:
+        """ Client-specific runtime state for the diagnostics download. """
+        return {}
+
+    def supports(self, platform: str, key: str) -> bool:
+        """ Whether the client can serve the entity ``key`` of a platform. """
+        return key not in CLIENT_SPECIFIC_ENTITIES.get(platform, ())
+
+    # Whether the vehicle holds its own charge limit. If not, the limit is
+    # enforced by this integration, which stops the charge at the value of
+    # the charge limit number.
+    has_vehicle_charge_limit = False
+
+    @property
+    def vehicle_charge_limit(self) -> int | None:
+        """ Charge limit (%) held by the vehicle (see has_vehicle_charge_limit), None if unknown. """
+        return None
+
+    async def send_charge_limit_value_command(self, name: str, value: int) -> None:
+        """ Set the charge limit held by the vehicle (see vehicle_charge_limit). """
+        raise NotImplementedError
 
     @log_call
     async def _async_update_data(self) -> dict[str, Any] | None:
-        """ Update vehicle data from Stellantis. """
+        """ Update vehicle data from the cloud client. """
         _LOGGER.debug("Coordinator config: %s", self._config)
         self._apply_refresh_interval_override()
 
@@ -140,13 +124,12 @@ class StellantisVehicleCoordinator(DataUpdateCoordinator):
 
         self._empty_status_count = 0
         self._clear_vehicle_removed()
-        self._log_privacy_mode(new_data.get("privacy", {}).get("state"))
+        self._on_status_received(new_data)
 
         if self._is_stale(new_data):
             return self.data
 
-        if self._mqtt_state:
-            self._overlay_mqtt_state(new_data)
+        self._prepare_new_data(new_data)
 
         await self.after_async_update_data(new_data)
         return new_data
@@ -158,28 +141,30 @@ class StellantisVehicleCoordinator(DataUpdateCoordinator):
             # normal cadence (a number_refresh_interval override, if any, is
             # re-applied just below).
             self._phase_offset = 0
-            self.update_interval = timedelta(seconds=UPDATE_INTERVAL)
+            self.update_interval = timedelta(seconds=self.default_update_interval)
 
         refresh_interval = self._sensors.get("number_refresh_interval")
         if refresh_interval and refresh_interval > 0 and refresh_interval != self.update_interval.total_seconds():
             self.update_interval = timedelta(seconds=refresh_interval)
 
+    def _on_status_received(self, new_data:dict[str, Any]) -> None:
+        """ Hook: a non-empty status arrived (called before the staleness check). """
+
+    def _prepare_new_data(self, new_data:dict[str, Any]) -> None:
+        """ Hook: adjust a fresh status in place before it reaches the entities. """
+
+    async def _fetch_vehicle_data(self) -> dict[str, Any] | None:
+        """ Fetch the vehicle status from the client; clients may add more data to it. """
+        return await self._stellantis.get_vehicle_status(self._vehicle)
+
+    async def _send_remote_command(self, service: str, message: dict[str, Any]) -> str | None:
+        """ Hand a command to the client; returns its action id, or None if it was not sent. """
+        raise NotImplementedError
+
     async def _fetch_new_data(self) -> dict[str, Any] | None:
-        """ Fetch the vehicle status and maintenance info, translating API errors. """
+        """ Fetch the vehicle data, translating API errors. """
         try:
-            new_data = await self._stellantis.get_vehicle_status(self._vehicle)
-            if new_data:
-                maintenance = {} if self._maintenance_unsupported else await self._stellantis.get_vehicle_maintenance(self._vehicle)
-                if maintenance:
-                    new_data["maintenance"] = {
-                        "mileageBeforeMaintenance": maintenance.get("mileageBeforeMaintenance"),
-                        "daysBeforeMaintenance": maintenance.get("daysBeforeMaintenance"),
-                        "updatedAt": maintenance.get("updatedAt")
-                    }
-                elif not self._maintenance_unsupported:
-                    _LOGGER.debug("Vehicle maintenance data not found - disabling further maintenance polling")
-                    self._maintenance_unsupported = True
-            return new_data
+            return await self._fetch_vehicle_data()
         except ConfigEntryAuthFailed:
             raise
         except Exception as err:
@@ -233,17 +218,7 @@ class StellantisVehicleCoordinator(DataUpdateCoordinator):
         if offset_seconds <= 0:
             return
         self._phase_offset = offset_seconds
-        self.update_interval = timedelta(seconds=UPDATE_INTERVAL + offset_seconds)
-
-    def _log_privacy_mode(self, state):
-        """ Log once when Stellantis private mode starts or stops pausing live data. """
-        active = state == "Full"
-        if active and not self._privacy_full_logged:
-            self._privacy_full_logged = True
-            _LOGGER.info("Private mode is enabled on vehicle %s, Stellantis has paused live data updates", self._vehicle["vin"])
-        elif not active and self._privacy_full_logged:
-            self._privacy_full_logged = False
-            _LOGGER.info("Private mode is disabled on vehicle %s, live data updates resumed", self._vehicle["vin"])
+        self.update_interval = timedelta(seconds=self.default_update_interval + offset_seconds)
 
     async def _reconcile_vehicle(self) -> None:
         """ Re-fetch the account vehicle list to check whether this vehicle was unpaired.
@@ -292,142 +267,6 @@ class StellantisVehicleCoordinator(DataUpdateCoordinator):
     def vehicle_type(self):
         """ Vehicle type. """
         return self._vehicle["type"]
-
-    @property
-    def mqtt_state(self) -> dict[str, Any]:
-        """ Last accepted MQTT vehicle event (see parse_mqtt_event), or {} before the first one. """
-        return self._mqtt_state
-
-    @callback
-    def apply_mqtt_event(self, event:dict[str, Any]) -> None:
-        """ Apply a parsed MQTT vehicle event (see parse_mqtt_event).
-
-        Events for a given VIN are not guaranteed to arrive in order, so
-        older ones are discarded first. Only the fields in
-        _MQTT_OVERLAY_GROUPS reach the entities (see _overlay_mqtt_state);
-        battery level and range stay REST-only, as the MQTT values lag
-        behind REST and spike (checked against a month of both).
-        """
-        if not self._accept_mqtt_event_order(event):
-            return
-
-        if event_content(event) == event_content(self._mqtt_state):
-            # Nothing actually changed (a duplicate) - don't wake entities for it.
-            return
-
-        self._track_mqtt_changes(event)
-        self._mqtt_state = event
-        if self.data:
-            data = deepcopy(self.data)
-            self._overlay_mqtt_state(data)
-            # Not async_set_updated_data(): that would reset the REST poll timer.
-            self.data = data
-        self.async_update_listeners()
-
-    def _accept_mqtt_event_order(self, event:dict[str, Any]) -> bool:
-        """ Reject an MQTT event older than the last one accepted for this vehicle.
-
-        Ordering key is (timestamp, event_counter). event_counter resets to 1
-        on a new session, but the newer timestamp already orders that
-        correctly. Don't special-case counter 1: it is always the
-        session-start snapshot (reason 0), which often arrives after the
-        session's next events while still holding the older state. A missing
-        or unparsable timestamp or a missing counter can't be placed in the
-        sequence, so the event is accepted rather than silently dropped.
-        """
-        timestamp = parse_timestamp(event.get("timestamp"))
-        counter = event.get("event_counter")
-        if timestamp is None or counter is None:
-            return True
-
-        key = (timestamp, counter)
-        if self._mqtt_last_key is not None and key < self._mqtt_last_key:
-            _LOGGER.debug(
-                "Discarding out-of-order MQTT event for %s (key %s < last accepted %s)",
-                self._vehicle["vin"], key, self._mqtt_last_key,
-            )
-            return False
-
-        self._mqtt_last_key = key
-        return True
-
-    def _track_mqtt_changes(self, event:dict[str, Any]) -> None:
-        """ Record, per overlay group, when its values last changed via MQTT.
-
-        Events repeat the last known values with a fresh timestamp (in real
-        captures soc_batt stayed at a stale 58 for hours while REST already
-        reported 53), so the event timestamp says nothing about how fresh a
-        value is; only a change seen via MQTT does. The first event after
-        startup has nothing to compare with, so its values are left to REST
-        (None) until they change.
-        """
-        event_dt = parse_timestamp(event.get("timestamp"))
-        for group, values in _MQTT_OVERLAY_GROUPS.items():
-            if not self._mqtt_state:
-                self._mqtt_changed_at[group] = None
-            elif values(event) != values(self._mqtt_state):
-                self._mqtt_changed_at[group] = event_dt
-
-    def _overlay_mqtt_state(self, data:dict[str, Any]) -> None:
-        """ Write the fields of the last accepted MQTT event into REST-shaped ``data``, in place.
-
-        Entities keep reading ``coordinator.data`` via their value_map, so the
-        event is translated into the REST vocabulary. Each group is only
-        overwritten if it last changed via MQTT after that section's REST
-        timestamp, so a later REST poll wins again. Fields without a
-        confirmed mapping are left to REST.
-        """
-        event = self._mqtt_state
-
-        electric = next((energy for energy in data.get("energies") or [] if energy.get("type") == "Electric"), None)
-        if electric is not None and self._mqtt_is_newer("charging", electric.get("createdAt") or data.get("updatedAt")):
-            event_charging = event.get("charging") or {}
-            charging = electric.setdefault("extension", {}).setdefault("electric", {}).setdefault("charging", {})
-            # hmi_state codes matched against REST status at the same
-            # timestamp; REST reports plugged-but-idle as Disconnected too.
-            # 2 and 4 (seen around charge start) are unmapped.
-            charging_status = {0: "Disconnected", 1: "InProgress", 3: "Stopped"}.get(event_charging.get("hmi_state_code"))
-            if charging_status:
-                charging["status"] = charging_status
-            if event_charging.get("plugged") is not None:
-                charging["plugged"] = event_charging["plugged"]
-
-        doors_state = data.get("doorsState")
-        if doors_state is not None and self._mqtt_is_newer("doors", doors_state.get("createdAt") or data.get("updatedAt")):
-            locking_code = (event.get("doors") or {}).get("locking_state_code")
-            locked_states = doors_state.get("lockedStates") or []
-            # Only touch lockedStates when the lock state actually differs, so
-            # finer REST values (e.g. SuperLocked) survive. 0 and 7 are
-            # transient mid-(un)lock steps and are ignored.
-            if locking_code == 1 and "Unlocked" in locked_states:
-                doors_state["lockedStates"] = ["Locked"]
-            elif locking_code == 3 and "Unlocked" not in locked_states:
-                doors_state["lockedStates"] = ["Unlocked"]
-
-        if doors_state is not None and self._mqtt_is_newer("door_opening", doors_state.get("createdAt") or data.get("updatedAt")):
-            door_open = (event.get("doors") or {}).get("open") or {}
-            names = {"Driver": "driver", "Passenger": "passenger", "RearLeft": "rear_left", "RearRight": "rear_right", "Trunk": "trunk"}
-            for opening in doors_state.get("opening") or []:
-                name = names.get(opening.get("identifier"))
-                if name in door_open:
-                    opening["state"] = "Open" if door_open[name] else "Closed"
-
-        # REST sends this section as "preconditioning", "preconditionning" or
-        # both, depending on the vehicle; keep every copy consistent.
-        for key in ("preconditioning", "preconditionning"):
-            air_conditioning = (data.get(key) or {}).get("airConditioning")
-            if air_conditioning is not None and self._mqtt_is_newer("preconditioning", air_conditioning.get("createdAt") or data.get("updatedAt")):
-                status = {0: "Disabled", 1: "Enabled", 2: "Finished"}.get((event.get("preconditioning") or {}).get("status_code"))
-                if status:
-                    air_conditioning["status"] = status
-
-    def _mqtt_is_newer(self, group:str, rest_timestamp:Any) -> bool:
-        """ Whether the group's last MQTT change is newer than the REST timestamp (a missing one counts as older). """
-        changed_at = self._mqtt_changed_at.get(group)
-        if changed_at is None:
-            return False
-        rest_dt = parse_timestamp(rest_timestamp)
-        return rest_dt is None or changed_at > rest_dt
 
     @property
     def command_history(self):
@@ -502,7 +341,7 @@ class StellantisVehicleCoordinator(DataUpdateCoordinator):
                 translation_placeholders = {"name": name, "pending_name": pending_name}
             )
         try:
-            action_id = await self._stellantis.send_mqtt_message(service, message, self._vehicle)
+            action_id = await self._send_remote_command(service, message)
         except ConfigEntryAuthFailed as e:
             _LOGGER.warning("Authentication failed while sending command '%s' to vehicle '%s': %s", name, self._vehicle['vin'], str(e))
             self.config_entry.async_start_reauth(self.hass)
@@ -526,75 +365,17 @@ class StellantisVehicleCoordinator(DataUpdateCoordinator):
         self._prune_command_history()
         self._pending_action_id = action_id
         self.async_update_listeners()
+        # Followed only now that the command is in the history its outcome is recorded in.
+        waiter = self._command_result_waiter(action_id)
+        if waiter is not None:
+            self.config_entry.async_create_background_task(self.hass, self._follow_remote_command(action_id, waiter), f"{DOMAIN} remote command result")
 
-    @rate_limit(6, 1200) # 6 per 20 min
-    async def send_wakeup_command(self, button_name):
-        """ Send wakeup command to the vehicle. """
-        await self.send_command(button_name, "/VehCharge/state", {"action": "state"})
+    def _command_result_waiter(self, action_id: str):
+        """ Awaitable telling whether the vehicle carried a sent command out, for clients that poll for it; None otherwise. """
+        return None
 
-    async def send_doors_command(self, button_name, action):
-        """ Send doors command to the vehicle. """
-        await self.send_command(button_name, "/Doors", {"action": action})
-
-    async def send_horn_command(self, button_name):
-        """ Send horn command to the vehicle. """
-        await self.send_command(button_name, "/Horn", {"nb_horn": "2", "action": "activate"})
-
-    async def send_lights_command(self, button_name):
-        """ Send lights command to the vehicle. """
-        await self.send_command(button_name, "/Lights", {"duration": "10", "action": "activate"})
-
-    async def send_charge_command(self, button_name, update_only_time = False, action = "immediate"):
-        """ Send charge command to the vehicle. """
-        current_hour = self._sensors.get("time_battery_charging_start")
-        if update_only_time:
-            current_status = self._sensors.get("battery_charging")
-            if current_status != "InProgress":
-                    action = "delayed"
-        await self.send_command(button_name, "/VehCharge", {"program": {"hour": current_hour.hour, "minute": current_hour.minute}, "type": action})
-
-    async def send_charge_limit_command(self, button_name, action):
-        """ Send charge limit command to the vehicle. """
-        await self.send_command(button_name, "/VehCharge/limit", {"action": action})
-
-    def get_programs(self):
-        """ Get current preconditioning programs. """
-        default_programs = {
-           "program1": {"day": [0, 0, 0, 0, 0, 0, 0], "hour": 34, "minute": 7, "on": 0},
-           "program2": {"day": [0, 0, 0, 0, 0, 0, 0], "hour": 34, "minute": 7, "on": 0},
-           "program3": {"day": [0, 0, 0, 0, 0, 0, 0], "hour": 34, "minute": 7, "on": 0},
-           "program4": {"day": [0, 0, 0, 0, 0, 0, 0], "hour": 34, "minute": 7, "on": 0}
-        }
-        air_conditioning = (self.data.get("preconditioning") or {}).get("airConditioning") or {}
-        current_programs = air_conditioning.get("programs")
-        if current_programs:
-            for program in current_programs:
-                if program:
-                    occurence = program.get("occurence")
-                    if occurence and occurence.get("day") and program.get("start"):
-                        date = time_from_pt_string(program["start"])
-                        if date is None:
-                            continue
-                        config = {
-                            "day": [
-                                int("Mon" in occurence["day"]),
-                                int("Tue" in occurence["day"]),
-                                int("Wed" in occurence["day"]),
-                                int("Thu" in occurence["day"]),
-                                int("Fri" in occurence["day"]),
-                                int("Sat" in occurence["day"]),
-                                int("Sun" in occurence["day"])
-                            ],
-                            "hour": date.hour,
-                            "minute": date.minute,
-                            "on": int(program["enabled"])
-                        }
-                        default_programs["program" + str(program["slot"])] = config
-        return default_programs
-
-    async def send_preconditioning_command(self, button_name, action):
-        """ Send preconditioning command to the vehicle. """
-        await self.send_command(button_name, "/ThermalPrecond", {"asap": action, "programs": self.get_programs()})
+    def _command_not_applied(self, action_id: str) -> None:
+        """ Hook: the vehicle did not carry a sent command out (or did not confirm it in time). """
 
     async def send_abrp_data(self, new_data: dict[str, Any]) -> None:
         """ Send vehicle data to ABRP. """
@@ -656,42 +437,73 @@ class StellantisVehicleCoordinator(DataUpdateCoordinator):
         whole update cycle returns. ``self._sensors``, kept up to date
         independently by the entities, is read the normal way via ``self``.
         """
+        if self.builds_trips:
+            self._track_trip(new_data)
         if self.vehicle_type in [VEHICLE_TYPE_ELECTRIC, VEHICLE_TYPE_HYBRID]:
-            await self._auto_stop_charge_at_limit()
             await self._sync_abrp_if_enabled(new_data)
-        await self._fetch_last_trip_on_engine_stop(new_data)
 
-    async def _auto_stop_charge_at_limit(self) -> None:
-        """ Send a delayed charge-stop command once the configured limit is reached. """
-        if "battery_charging" not in self._sensors:
-            return
-        if self._sensors.get("battery_charging_limit") == "Partial":
-            return
-        if self._sensors.get("battery_charging") != "InProgress":
-            self._manage_charge_limit_sent = False
-            return
-        if self._manage_charge_limit_sent:
-            return
-        charge_limit_on = self._sensors.get("switch_battery_charging_limit", False)
-        charge_limit = self._sensors.get("number_battery_charging_limit")
-        battery = self._sensors.get("battery")
-        if not (charge_limit_on and charge_limit and battery is not None):
-            return
-        if int(float(battery)) < int(charge_limit):
-            return
-        # The stop command carries the charging start time (hour/minute); until
-        # the vehicle reports one this is a normal state, not an error.
-        if self._sensors.get("time_battery_charging_start") is None:
-            _LOGGER.debug("Cannot auto-stop charging for vehicle %s yet: no charging start time known", self._vehicle["vin"])
-            return
-        button_name = self.get_translation("component.stellantis_vehicles.entity.button.charge_stop.name")
+    def command_available(self, key: str) -> bool | None:
+        """ Whether the command entity ``key`` can be used now; None leaves it to the entity's own rules. """
+        return None
+
+    async def _follow_remote_command(self, action_id: str, wait) -> bool:
+        """ Record in the command history whether the vehicle carried a sent command out.
+
+        ``wait`` is awaited for the outcome: True done, False not confirmed in
+        time. A status refresh follows a command carried out. Returns whether it was.
+        """
         try:
-            await self.send_charge_command(button_name, False, "delayed")
-        except (HomeAssistantError, CommunicationError) as err:
-            # Raising here would fail the whole update and discard the fresh data.
-            _LOGGER.warning("Could not stop charging vehicle %s at the configured limit, retrying on the next update: %s", self._vehicle["vin"], err)
+            update = "0" if await wait else "300"
+        except Exception as err:
+            _LOGGER.warning("Could not read the result of a remote command for vehicle %s: %s", self._vehicle["vin"], err)
+            update = "failed"
+        await self.update_command_history(action_id, update)
+        if update == "0":
+            await self.async_request_refresh()
+        else:
+            self._command_not_applied(action_id)
+        return update == "0"
+
+    def _track_trip(self, data: dict[str, Any]) -> None:
+        """ Build the last trip from the statuses, for clients without a trips service.
+
+        A trip runs from the first status showing the vehicle ready or moving
+        to the first one showing it stopped; it is as precise as the polling,
+        and one in progress is lost if Home Assistant restarts.
+        """
+        kinetic = data.get("kinetic") or {}
+        driving = bool(kinetic.get("moving")) or (data.get("ignition") or {}).get("type") == "StartUp"
+        mileage = (data.get("odometer") or {}).get("mileage")
+        electric = next((energy for energy in data.get("energies") or [] if energy.get("type") == "Electric"), {})
+        residual = (((electric.get("extension") or {}).get("electric") or {}).get("battery") or {}).get("load", {}).get("residual")
+        moment = parse_timestamp(data.get("updatedAt")) or get_datetime()
+
+        if driving and self._trip is None:
+            if mileage is not None:
+                self._trip = {"start": moment, "mileage": mileage, "residual": residual, "max_speed": 0.0}
+        if self._trip is None:
             return
-        self._manage_charge_limit_sent = True
+        self._trip["max_speed"] = max(self._trip["max_speed"], kinetic.get("speed") or 0.0)
+        if driving:
+            return
+
+        trip, self._trip = self._trip, None
+        duration = (moment - trip["start"]).total_seconds()
+        if mileage is None or mileage - trip["mileage"] < TRIP_MIN_DISTANCE or duration <= 0:
+            return
+        distance = round(mileage - trip["mileage"], 1)
+        last_trip = {
+            "id": trip["start"].isoformat(),
+            "distance": distance,
+            "duration": duration,
+            "startMileage": trip["mileage"],
+            # Average in m/s and top speed in km/h, as the PSA trips report them.
+            "kinetic": {"avgSpeed": distance * 1000 / duration, "maxSpeed": trip["max_speed"]},
+        }
+        if trip["residual"] is not None and residual is not None and trip["residual"] > residual:
+            consumption = trip["residual"] - residual
+            last_trip["energyConsumptions"] = [{"type": "Electric", "consumption": consumption, "avgConsumption": consumption / distance * 100}]
+        self._last_trip = last_trip
 
     async def _sync_abrp_if_enabled(self, new_data: dict[str, Any]) -> None:
         """ Push the current status to ABRP if sync is enabled with a valid token. """
@@ -701,72 +513,6 @@ class StellantisVehicleCoordinator(DataUpdateCoordinator):
         if not token or len(token) != 36:
             return
         await self.send_abrp_data(new_data)
-
-    async def _fetch_last_trip_on_engine_stop(self, new_data: dict[str, Any]) -> None:
-        """ Fetch the last trip once the engine transitions from running to Stop. """
-        current_engine_status = self._sensors.get("engine")
-        new_engine_status = new_data.get("ignition", {}).get("type")
-        if new_engine_status != "Stop":
-            return
-        if current_engine_status in (None, "Stop"):
-            _LOGGER.debug("No last-trip fetch needed (engine %s -> Stop)", current_engine_status)
-            return
-        _LOGGER.debug("Engine status changed from %s to %s, fetching last trip data", current_engine_status, new_engine_status)
-        await self.get_vehicle_last_trip()
-
-    async def get_vehicle_last_trip(self):
-        """ Get last trip from Stellantis. """
-        try:
-            trips = await self._stellantis.get_vehicle_last_trip(self._vehicle)
-            if "_embedded" in trips and "trips" in trips["_embedded"] and trips["_embedded"]["trips"]:
-                if not self._last_trip or self._last_trip["id"] != trips["_embedded"]["trips"][-1]["id"]:
-                    self._last_trip = trips["_embedded"]["trips"][-1]
-        except Exception as e:
-            _LOGGER.warning("Failed to fetch last trip data: %s", e)
-
-#     def parse_trips_page_data(self, data):
-#         result = []
-#         if "_embedded" in data and "trips" in data["_embedded"] and data["_embedded"]["trips"]:
-#             for trip in data["_embedded"]["trips"]:
-#                 item = {"engine": {}}
-#                 if "startMileage" in trip:
-#                     item["start_mileage"] = float(trip["startMileage"])
-#                 if "energyConsumptions" in trip:
-#                     for consuption in trip["energyConsumptions"]:
-#                         if not "type" in consuption or not "consumption" in consuption or not "avgConsumption" in consuption:
-#                             _LOGGER.error(consuption)
-#                             continue
-#                         trip_consumption = float(consuption["consumption"]) / 1000
-#                         trip_avg_consumption = float(consuption["avgConsumption"]) / 1000
-#                         if trip_consumption <= 0 or trip_avg_consumption <= 0:
-#                             _LOGGER.error(consuption)
-#                             continue
-#                         trip_distance = trip_consumption / (trip_avg_consumption / 100)
-#                         item["engine"][consuption["type"].lower()] = {
-#                             "distance": trip_distance,
-#                             "consumption": trip_consumption
-#                         }
-#                 else:
-#                     continue
-#                 if not item["engine"]:
-#                     continue
-#                 result.append(item)
-#         return result
-#
-#     async def get_vehicle_trips(self):
-#         vehicle_trips_request = await self._stellantis.get_vehicle_trips()
-#         total_trips = int(vehicle_trips_request["total"])
-#         next_page_url = vehicle_trips_request["_links"]["next"]["href"]
-#         pages = math.ceil(total_trips / 60) - 1
-#         result = self.parse_trips_page_data(vehicle_trips_request)
-#         if pages > 1:
-#             for _ in range(pages):
-#                 page_token = next_page_url.split("pageToken=")[1]
-#                 page_trips_request = await self._stellantis.get_vehicle_trips(page_token)
-#                 result = result + self.parse_trips_page_data(page_trips_request)
-#                 if "next" in page_trips_request["_links"]:
-#                     next_page_url = page_trips_request["_links"]["next"]["href"]
-#         self._total_trip = {"totals": total_trips, "trips": result}
 
 class StellantisBaseEntity(CoordinatorEntity):
     def __init__(self, coordinator, description) -> None:
@@ -929,10 +675,10 @@ class StellantisBaseEntity(CoordinatorEntity):
 
     @property
     def available_command(self):
-        """ Base availability property for mqtt commands. """
-        mqtt_is_connected = self._stellantis and self._stellantis._mqtt and self._stellantis._mqtt.is_connected() and self._stellantis._mqtt_connected
+        """ Base availability property for remote commands. """
+        commands_available = bool(self._stellantis and self._stellantis.commands_available)
         command_is_enabled = self.name not in self._coordinator._disabled_commands
-        return mqtt_is_connected and command_is_enabled
+        return commands_available and command_is_enabled
 
     @callback
     def _handle_coordinator_update(self):
@@ -1120,9 +866,19 @@ class StellantisBaseBinarySensor(StellantisBaseEntity, BinarySensorEntity):
 
     def coordinator_update(self):
         """ Coordinator update. """
-        if self.value_was_updated():
+        changed = self.value_was_updated()
+        # PSA preconditioning can be updated by MQTT while its REST section
+        # still carries an older createdAt. Refresh the effective status source
+        # time even when a subsequent REST observation has the same value.
+        climate_status = self._updated_at_map == ["preconditioning", "airConditioning", "createdAt"]
+        if changed or (climate_status and self.get_value_from_map(self._value_map) is not None):
             label = self._coordinator.get_translation("component.stellantis_vehicles.entity.sensor.mileage.state_attributes.last_updated.name", "last_updated")
-            self._attr_extra_state_attributes[label] = self.get_updated_at_from_map(self._updated_at_map)
+            updated_at = self.get_updated_at_from_map(self._updated_at_map)
+            if climate_status:
+                updated_at = self.get_updated_at_from_map(
+                    [*self._updated_at_map[:-1], "_mqtt_status_updated_at"]
+                ) or updated_at
+            self._attr_extra_state_attributes[label] = updated_at
             value = self.get_value(self._value_map)
             if value is None:
                 return
@@ -1206,9 +962,11 @@ class StellantisBaseNumber(StellantisRestoreEntity, NumberEntity):
 
 
 class StellantisBaseSwitch(StellantisRestoreEntity, SwitchEntity):
-    def __init__(self, coordinator, description) -> None:
+    def __init__(self, coordinator, description, default_on = False) -> None:
         super().__init__(coordinator, description)
         self._sensor_key = f"switch_{self._key}"
+        # State used while nothing has been stored for this vehicle yet.
+        self._default_on = default_on
 
     @property
     def is_on(self):
@@ -1220,7 +978,9 @@ class StellantisBaseSwitch(StellantisRestoreEntity, SwitchEntity):
             return value
         if self._sensor_key in self._coordinator._sensors:
             return self._coordinator._sensors.get(self._sensor_key)
-        return False
+        # Exposed to the sensors, so they apply the same default.
+        self._coordinator._sensors[self._sensor_key] = self._default_on
+        return self._default_on
 
     async def async_turn_on(self, **kwargs:Any) -> None:
         """ Turn on. """

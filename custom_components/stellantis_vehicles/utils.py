@@ -1,4 +1,4 @@
-import asyncio
+import inspect
 import json
 import logging
 from collections import deque
@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from time import monotonic, process_time
 from functools import wraps
 import re
+from urllib.parse import unquote_plus
 import weakref
 from typing import Any, Dict
 
@@ -13,7 +14,10 @@ from homeassistant.util import dt
 
 from .exceptions import RateLimitException
 from .const import (
-    FIELD_ANONYMIZE_LOGS,
+    FIELD_ANONYMIZE_LOGS
+)
+
+from .client.psa.const import (
     MQTT_RESP_DATA_ERROR_CODES,
     MQTT_CHARGING_RESP_DATA_ERROR_CODES
 )
@@ -26,6 +30,14 @@ def get_datetime(date = None):
     if date.tzinfo != UTC:
         date = date.astimezone(UTC)
     return date.astimezone(dt.get_default_time_zone())
+
+def format_utc_z(date:datetime) -> str:
+    """ Format a datetime as UTC "YYYY-MM-DDTHH:MM:SSZ".
+
+    Used for dates sent in URLs: an isoformat() offset such as "+01:00" is
+    sent unencoded and its "+" is decoded as a space by the server.
+    """
+    return date.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 def datetime_from_isoformat(string):
     return get_datetime(datetime.fromisoformat(string))
@@ -76,15 +88,20 @@ def vehicle_removed_issue_id(vin:str) -> str:
     return f"vehicle_removed_{vin}"
 
 def extract_oauth_code(value:str) -> str:
-    """Return only the authorization code.
+    """Extract a raw authorization code for the form-encoded token POST.
 
-    Users paste the redirect URL, `code=...&scope=...` or `<code>&scope=...`;
-    a stray `scope` makes the token endpoint reject the request. The code is
-    returned as pasted (still percent-encoded), as it goes into a query string.
+    A redirect URL or copied query fragment is already URL-encoded, so
+    decode its code exactly once before aiohttp encodes the form. A bare
+    code is treated as an opaque, already-decoded value. The Worker returns
+    a decoded code directly and does not call this manual-input helper.
     """
     value = value.strip()
     match = re.search(r"(?:^|[?&])code=([^&#\s]+)", value)
-    return match.group(1) if match else value.split("&", 1)[0]
+    if match:
+        return unquote_plus(match.group(1))
+    if "&" in value:
+        return unquote_plus(value.split("&", 1)[0])
+    return value
 
 def resolve_mqtt_resp_data_error(service:str | None, resp_data:dict[str, Any], default:str) -> str:
     """ Failure reason from the resp_data of an MQTT command response, or default when it has none. """
@@ -148,7 +165,7 @@ def log_call(func):
     logger = logging.getLogger(func.__module__)
     name = func.__name__
 
-    if asyncio.iscoroutinefunction(func):
+    if inspect.iscoroutinefunction(func):
         @wraps(func)
         async def wrapper(*args, **kwargs):
             logger.debug("---------- START %s", name)
@@ -262,7 +279,7 @@ class SensitiveDataFilter(logging.Filter):
       registering every token value seen.
     """
 
-    MASKED_ENTRY_KEYS = ("access_token", "refresh_token", "oauth_code", "customer_id", "text_abrp_token", "oauth_worker_api_key")
+    MASKED_ENTRY_KEYS = ("access_token", "refresh_token", "oauth_code", "customer_id", "text_abrp_token", "password", "pin_code", "email", "oauth_worker_api_key")
     CUSTOM_VALUES_LIMIT = 128
     REDACT_KEYS = ("lastPosition", "coordinates", "latitude", "longitude", "tlm", "notification_url")
     _PAGE_TOKEN_RE = re.compile(r"(pageToken=)[^&\"'\s]+")
