@@ -25,3 +25,57 @@ jobs:
           path: dist/stellantis_vehicles.zip
           retention-days: 7
           if-no-files-found: error
+
+  upstream-compatibility:
+    # Compare both implementations with the same unmodified upstream suite.
+    # No real Stellantis credentials or deployment. A failure is evidence,
+    # including when an upstream test assumes the deliberately replaced login.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: andreadegiovine/homeassistant-stellantis-vehicles
+          ref: 3c218321913e7d01d4dd484f36b98d57ee0ce62c
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Verify pinned sources and install upstream test dependencies
+        run: |
+          test "$(git -C candidate rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C upstream rev-parse HEAD)" = "3c218321913e7d01d4dd484f36b98d57ee0ce62c"
+          python -m pip install -r upstream/requirements_test.txt
+      - name: Compare original and candidate against unchanged upstream tests
+        working-directory: upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/stellantis-compat"
+          report="$RUNNER_TEMP/stellantis-compat"
+          set +e
+          python -m pytest -q --junitxml="$report/upstream.xml" >"$report/upstream.log" 2>&1
+          upstream_status=$?
+          set -e
+          cat "$report/upstream.log"
+          mv custom_components/stellantis_vehicles "$RUNNER_TEMP/stellantis-original"
+          cp -a ../candidate/custom_components/stellantis_vehicles custom_components/stellantis_vehicles
+          set +e
+          python -m pytest -q --junitxml="$report/candidate.xml" >"$report/candidate.log" 2>&1
+          candidate_status=$?
+          set -e
+          cat "$report/candidate.log"
+          printf 'upstream_exit=%s\ncandidate_exit=%s\n' "$upstream_status" "$candidate_status" | tee "$report/status.txt"
+          test "$upstream_status" -eq 0 && test "$candidate_status" -eq 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: upstream-compatibility-evidence
+          path: ${{ runner.temp }}/stellantis-compat/
+          retention-days: 7
+          if-no-files-found: warn

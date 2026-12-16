@@ -5,7 +5,7 @@
 ## Provenance
 
 - Previous fork baseline: `544f10c16c21badb03a9970e0e13c17a47758b4d` (deploy-rc2-dev1).
-- Upstream stable tag: [2026.12.1](https://github.com/andreadegiovine/homeassistant-stellantis-vehicles/releases/tag/2026.12.1), released 15 December 2026; inspected tree `3c218321913e7d01d4dd484f36b98d57ee0ce62c`.
+- Upstream stable tag: [2026.12.1](https://github.com/andreadegiovine/homeassistant-stellantis-vehicles/releases/tag/2026.12.1), released 15 December 2026; pinned commit `3c218321913e7d01d4dd484f36b98d57ee0ce62c`, Git tree `e22f5558045251500129f59b87e29d7ebc205aaa`.
 - Product milestone: 1.0-alpha.1. HA package version: `2026.12.1-beta.1001`. The upstream config-entry schema derives its integer from the calendar version, so a literal 1.0.0 manifest would decrease it. Keep domain `stellantis_vehicles` and schema 20261201. Do not silently downgrade existing entries.
 
 ## Ownership and scope
@@ -28,4 +28,9 @@ The new upstream form POST encodes its data itself, while the old manual callbac
 4. After vacation: production backup (including .storage and integration files), controlled in-place update with no entry deletion, preflight, observe normal polling/MQTT, compare SOC and Energy Regisseur inputs, rollback from full backup if needed. Rollback of files alone may be insufficient after migration. No production release without approval and evidence.
 5. Seven days production observation including actual refresh; then GA decision. Track upstream releases with pinned source and a reviewed minimal patchset; no automatic production merge/deploy. Free plan/public onboarding separate from personal production acceptance.
 
-Status: initial source port; no local tests, live authentication, deployment, or release acceptance asserted here. Previous RC2 branches remain unchanged.
+## Recorded validation — 16 December 2026
+
+- Candidate `011fb6f451a2f86b6c0107aa11f8b08db67a7219`: 79/79 Python tests, 51/51 Worker tests, HACS and Hassfest PASS. Runs 49878557743 and 49878548954. ZIP SHA-256 `1b36a7dc93306274af47e3ded632aa44205e076659822cef3ed374fb31676da5`.
+- The previous Hassfest failure was a literal documentation URL in the Worker setup translations. Corrected all 15 locales to a shared description placeholder and reran all checks.
+- The existing opt-in `validation/rc2` workflow now also compares the untouched upstream pytest suite against the pinned original and candidate on Python 3.14 with the upstream HA test harness. Both exit statuses and JUnit results are retained. Intentional login/privacy contract differences may initially fail; classify them explicitly, never suppress failures to obtain a green gate.
+- No live authentication, deployment, or release acceptance asserted. Previous RC2 development branches remain unchanged; validation refs are movable test pointers.
