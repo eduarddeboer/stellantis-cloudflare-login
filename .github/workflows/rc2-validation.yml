@@ -51,6 +51,20 @@ jobs:
           test "$(git -C candidate rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C upstream rev-parse HEAD)" = "3c218321913e7d01d4dd484f36b98d57ee0ce62c"
           python -m pip install -r upstream/requirements_test.txt
+      - name: Reproduce reviewed integration delta from pinned upstream
+        run: |
+          python candidate/scripts/replay_upstream.py --upstream upstream \
+            --base 3c218321913e7d01d4dd484f36b98d57ee0ce62c \
+            --fork candidate --reviewed "$GITHUB_SHA" \
+            --target 3c218321913e7d01d4dd484f36b98d57ee0ce62c \
+            --out "$RUNNER_TEMP/stellantis-replay"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: upstream-replay-evidence
+          path: ${{ runner.temp }}/stellantis-replay/
+          retention-days: 7
+          if-no-files-found: warn
       - name: Compare original and candidate against unchanged upstream tests
         working-directory: upstream
         shell: bash

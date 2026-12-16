@@ -38,3 +38,11 @@ The new upstream form POST encodes its data itself, while the old manual callbac
 ### Upstream compatibility evidence (run 49878897427)
 
 Original 82/82 pass; candidate 75/82 pass on the unmodified suite. The seven failures are exactly one PSA entry creation (mandatory owned Worker setup), three remote login logging cases (owned Worker API and exception contract), three OTP logging cases (endpoint/status only, not request payload). No other failures. Preserve the raw red result and exact JUnit inventory. `scripts/upstream_test_contract.py` adapts only those seven contracts in a disposable upstream checkout, verifies preflight, consent, API key, credential non-persistence, request isolation and stronger log privacy, then requires all 82 tests to pass. Unexpected errors, skips, inventory changes or failure IDs fail the gate. No production code change; adapted run pending.
+
+### Compatibility accepted (run 49879921818)
+
+Exact candidate `af27cf07f9a371c31b2212c42581f807bdf80c27`: original 82/82, raw candidate 75/82 with precisely seven reviewed contract differences, adapted candidate 82/82, own Python 79/79 and Worker 51/51. No skipped tests. ZIP SHA-256 unchanged from the preceding runtime candidate.
+
+## Reproducible upstream maintenance
+
+The new local-first `scripts/replay_upstream.py` owns only development-time replay, not runtime behaviour. Inputs are exact Git commits from two local checkouts: the previous upstream base, the reviewed fork and the target upstream. It derives a binary-capable Git patch only for the integration subtree and applies it with three-way merge in a disposable repository. Same-base replay must reproduce every byte and file mode; a different target is always REVIEW_REQUIRED, even when clean. Conflicts produce evidence but no candidate tree. No source checkout writes, network, automatic PR, publishing or deployment. The existing CI gate runs real same-base replay plus synthetic tests. New upstream versions require explicit manifest/schema, translation, test-contract and dependency review, then all acceptance gates. Do not copy the candidate over HA directly. Worker source and repository tooling are not part of this patch.
