@@ -99,6 +99,11 @@ jobs:
           printf 'adapted_exit=%s\n' "$adapted_status" >>"$report/status.txt"
           test "$adapted_status" -eq 0
           python ../candidate/scripts/upstream_test_contract.py verify "$report"
+      - name: Validate existing config entry migration and registry identity
+        working-directory: upstream
+        run: |
+          cp ../candidate/tests/ha_migration_contract.py tests/test_fork_migration_contract.py
+          python -m pytest -q tests/test_fork_migration_contract.py --junitxml="$RUNNER_TEMP/stellantis-compat/migration.xml"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -54,3 +54,11 @@ Candidate `7fdc1d37701e5637f16eff7933a613ddd7897eb5`: same-base integration tree
 ### Draft PR preparation
 
 `scripts/prepare_upstream_pr.py` consumes pinned local source commits via the existing replay owner. It builds a candidate commit with the reviewed fork as its parent, verifies that only the component changed and its tree equals replay, and produces a Git bundle plus a PR plan and body. It does not publish by default. With explicit `--publish-draft` (authenticated Git/gh), it checks the remote base still matches the reviewed SHA and creates a new review branch using an empty lease; then opens a draft PR only. If PR creation fails after branch push, the plan records the partial state; inspect and complete manually. No force overwrite, automatic merge, tag, release, or deployment. Same-base input, conflicts and empty changes block preparation. The draft always requires review of manifest/schema, dependencies and test baselines. Synthetic tests validate offline behavior; real network publication is not exercised by CI. No new upstream version is assumed.
+
+### Draft preparation accepted (run 49900236192)
+
+Candidate `f0c833f50f3944aa34ac06d05d465f83c2d0e8ec`: 87 Python tests, 51 Worker tests, 82 adapted compatibility tests, exact same-base replay and deterministic ZIP PASS. Actual draft publication on a new upstream version remains untested.
+
+## Existing installation migration gate
+
+The upstream `__init__.py` owns config entry migration, `base.py` owns VIN/key entity identity, and `config_flow.py` owns reauth. All three are inspected; no new runtime migration/controller is introduced. Modern entries have the same calendar schema as 2026.12.1; beta does not advance older stored calendar versions. Older flat VIN configuration is migrated by upstream and merged with existing nested values. CI now runs four additional HA harness tests after the original compatibility inventory: current entry no-op, older calendar migration/idempotence, actual registry reload with renamed synthetic SOC, manual reauth of existing entry preserving MQTT tokens and options. No actual provider calls or recorder database migration/backup restore are proven by these tests. Real rollback and recorder continuity require isolated HA lab and backup, not merely replacing files. Test results pending.
