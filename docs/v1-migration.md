@@ -83,3 +83,7 @@ The existing opt-in runner now installs the actual built ZIP into an empty compo
 ### Recorder fixture correction (run 49980089836)
 
 Installed ZIP SHA-256 matched; 87 Python, 51 Worker, 82 adapted compatibility and four migration tests passed. Recorder test errored before execution: pytest-homeassistant-custom-component requires `recorder_db_url` to initialize before `hass` (`assert not hass_fixture_setup`). The upstream autouse custom integration fixture initializes HA first. Use the plugin's documented `mock_recorder_before_hass` dependency hook, as in HA Core recorder tests, scoped to the recorder test class. No runtime change or relaxed assertion. Original source restore was skipped by the failed gate; both remain pending revalidation.
+
+### Recorder telemetry correction (run 49980558339)
+
+Recorder initialization fixed; test now runs but the synthetic 61% sample retained the exact original `updatedAt`, so the unchanged upstream coordinator `_is_stale` correctly rejects it (`new_dt <= current_dt`). No runtime change warranted. The test now explicitly asserts stale SOC is ignored, then advances provider timestamps for fresh 61% and 64% samples across reload. History assertions unchanged. Revalidation pending; source restoration still not executed.

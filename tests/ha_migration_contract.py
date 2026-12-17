@@ -158,13 +158,28 @@ class TestRecorderContinuity:
         await async_wait_recording_done(hass)
         updated = deepcopy(STATUS)
         updated["energies"][0]["level"] = 61
-        # Change mocked vehicle telemetry, not the state machine directly.
+        coordinator = entry.runtime_data.coordinators[0]
+        # Upstream intentionally rejects equal or older vehicle timestamps.
+        # Prove that safety behavior before feeding fresh synthetic telemetry.
+        with patch.object(entry.runtime_data, "get_vehicle_status", AsyncMock(return_value=deepcopy(updated))):
+            await coordinator.async_refresh()
+            await hass.async_block_till_done()
+            assert hass.states.get(entity_id).state == "64"
+        updated["updatedAt"] = "2026-11-25T10:01:00Z"
+        updated["energies"][0]["createdAt"] = updated["updatedAt"]
+        updated["energy"][0]["updatedAt"] = updated["updatedAt"]
         with patch.object(entry.runtime_data, "get_vehicle_status", AsyncMock(return_value=updated)):
-            await entry.runtime_data.coordinators[0].async_refresh()
+            await coordinator.async_refresh()
             await hass.async_block_till_done()
             assert hass.states.get(entity_id).state == "61"
             await async_wait_recording_done(hass)
-        assert await hass.config_entries.async_reload(entry.entry_id)
+        # Reload with a newer provider sample, not the fixture's old timestamp.
+        reloaded = deepcopy(STATUS)
+        reloaded["updatedAt"] = "2026-11-25T10:02:00Z"
+        reloaded["energies"][0]["createdAt"] = reloaded["updatedAt"]
+        reloaded["energy"][0]["updatedAt"] = reloaded["updatedAt"]
+        with patch.object(StellantisVehicles, "get_vehicle_status", AsyncMock(return_value=reloaded)):
+            assert await hass.config_entries.async_reload(entry.entry_id)
         await hass.async_block_till_done()
         assert registry.async_get_entity_id("sensor", DOMAIN, f"{VIN}_battery") == entity_id
         assert hass.states.get(entity_id).state == "64"
