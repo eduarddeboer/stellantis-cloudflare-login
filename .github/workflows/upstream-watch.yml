@@ -1,0 +1,106 @@
+name: Stellantis upstream release watch
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/upstream-watch.yml']
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: stellantis-upstream-watch
+  cancel-in-progress: false
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      UPSTREAM: andreadegiovine/homeassistant-stellantis-vehicles
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: default-source
+          persist-credentials: false
+      - name: Watch upstream and prepare new releases offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/stellantis-upstream-watch"
+          mkdir "$report"
+          source_branch=main
+          reviewed="$GITHUB_WORKSPACE/default-source"
+          # The reviewed development line is not merged yet.
+          if [[ ! -f "$reviewed/docs/v1-migration.md" || ! -f "$reviewed/scripts/prepare_upstream_pr.py" ]]; then
+            source_branch=feat/v1-upstream-2026.12.1
+            reviewed="$RUNNER_TEMP/reviewed"
+            git clone --quiet --depth 1 --branch "$source_branch" "https://github.com/$GITHUB_REPOSITORY.git" "$reviewed"
+          fi
+          reviewed_sha=$(git -C "$reviewed" rev-parse HEAD)
+          gh api "repos/$UPSTREAM/releases/latest" > "$report/release.json"
+          python - "$reviewed/docs/v1-migration.md" "$report" <<'PY'
+          import json, pathlib, re, sys
+          doc = pathlib.Path(sys.argv[1]).read_text()
+          report = pathlib.Path(sys.argv[2])
+          matches = re.findall(r"^- Upstream stable tag: \[([0-9]+\.[0-9]+\.[0-9]+)\].*?pinned commit `([a-f0-9]{40})`", doc, re.M)
+          if len(matches) != 1:
+              raise SystemExit("Cannot identify one canonical upstream baseline")
+          base_tag, base_sha = matches[0]
+          release = json.loads((report / "release.json").read_text())
+          tag = release["tag_name"]
+          if release["draft"] or release["prerelease"] or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", tag):
+              raise SystemExit("Unexpected release format; review required")
+          version = lambda s: tuple(map(int, s.split(".")))
+          if version(tag) < version(base_tag):
+              raise SystemExit("Latest stable is older than baseline; review required")
+          (report / "comparison.tsv").write_text(f"{base_tag}\t{base_sha}\t{tag}\n")
+          PY
+          IFS=$'\t' read -r base_tag base_sha tag < "$report/comparison.tsv"
+          target=$(gh api "repos/$UPSTREAM/commits/$tag" --jq .sha)
+          [[ "$target" =~ ^[0-9a-f]{40}$ ]]
+          echo "Baseline: $base_tag $base_sha; upstream: $tag $target"
+          if [[ "$tag" == "$base_tag" && "$target" == "$base_sha" ]]; then
+            echo "UPSTREAM_WATCH_NO_CHANGE" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          title="Stellantis upstream $tag (${target:0:12}) - review required"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" --jq '.[] | select(.pull_request == null) | .title' > "$report/issue-titles.txt"
+          if grep -Fxq "$title" "$report/issue-titles.txt"; then
+            echo "UPSTREAM_WATCH_ALREADY_REPORTED" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          status="REVIEW_REQUIRED: existing release tag changed; no automatic replay"
+          if [[ "$tag" != "$base_tag" && "$target" != "$base_sha" ]]; then
+            upstream="$RUNNER_TEMP/upstream"
+            git init -q "$upstream"
+            git -C "$upstream" remote add origin "https://github.com/$UPSTREAM.git"
+            git -C "$upstream" fetch --no-tags --depth=1 origin "$base_sha" "$target"
+            if python "$reviewed/scripts/prepare_upstream_pr.py" --upstream "$upstream" --base "$base_sha" --fork "$reviewed" --reviewed "$reviewed_sha" --target "$target" --out "$report/candidate" --base-branch "$source_branch"; then
+              status="REVIEW_REQUIRED: offline candidate bundle prepared; no PR published"
+            else
+              status="BLOCKED: automatic preparation failed or conflicted; inspect evidence"
+            fi
+          fi
+          {
+            echo "@eduarddeboer - upstream maintenance review needed."
+            echo
+            echo "Baseline: $base_tag / $base_sha"
+            echo "Latest: $tag / $target"
+            echo "Reviewed fork: $source_branch / $reviewed_sha"
+            echo "Release: https://github.com/$UPSTREAM/releases/tag/$tag"
+            echo "Evidence: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo
+            echo "$status"
+            echo "Review manifest/schema, dependencies and test contracts; rerun all gates. No automatic PR publication, merge, release or HA/Worker deployment."
+          } > "$report/issue.md"
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$report/issue.md"
+          echo "$status" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: upstream-watch-evidence
+          path: ${{ runner.temp }}/stellantis-upstream-watch/
+          retention-days: 30
+          if-no-files-found: warn
