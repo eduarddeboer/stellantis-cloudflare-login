@@ -144,26 +144,31 @@ async def test_manual_reauth_updates_existing_entry_without_erasing_mqtt_or_vehi
     assert "password" not in entry.data
 
 
-async def test_recorder_retains_soc_history_after_reload(hass, recorder_mock, psa_entry):
-    """Use HA's real recorder and query history through its public API."""
-    entry = psa_entry
-    registry = er.async_get(hass)
-    entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{VIN}_battery")
-    assert entity_id and hass.states.get(entity_id).state == "64"
-    await async_wait_recording_done(hass)
-    updated = deepcopy(STATUS)
-    updated["energies"][0]["level"] = 61
-    # Change mocked vehicle telemetry, not the state machine directly.
-    with patch.object(entry.runtime_data, "get_vehicle_status", AsyncMock(return_value=updated)):
-        await entry.runtime_data.coordinators[0].async_refresh()
-        await hass.async_block_till_done()
-        assert hass.states.get(entity_id).state == "61"
+class TestRecorderContinuity:
+    @pytest.fixture
+    async def mock_recorder_before_hass(self, async_test_recorder):
+        """Initialize recorder database fixture before HA (upstream fixture contract)."""
+
+    async def test_recorder_retains_soc_history_after_reload(self, hass, recorder_mock, psa_entry):
+        """Use HA's real recorder and query history through its public API."""
+        entry = psa_entry
+        registry = er.async_get(hass)
+        entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{VIN}_battery")
+        assert entity_id and hass.states.get(entity_id).state == "64"
         await async_wait_recording_done(hass)
-    assert await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done()
-    assert registry.async_get_entity_id("sensor", DOMAIN, f"{VIN}_battery") == entity_id
-    assert hass.states.get(entity_id).state == "64"
-    await async_wait_recording_done(hass)
-    recorded = await hass.async_add_executor_job(history.get_last_state_changes, hass, 20, entity_id)
-    values = [state.state for state in recorded[entity_id] if state.state in ("64", "61")]
-    assert values[-3:] == ["64", "61", "64"], values
+        updated = deepcopy(STATUS)
+        updated["energies"][0]["level"] = 61
+        # Change mocked vehicle telemetry, not the state machine directly.
+        with patch.object(entry.runtime_data, "get_vehicle_status", AsyncMock(return_value=updated)):
+            await entry.runtime_data.coordinators[0].async_refresh()
+            await hass.async_block_till_done()
+            assert hass.states.get(entity_id).state == "61"
+            await async_wait_recording_done(hass)
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        assert registry.async_get_entity_id("sensor", DOMAIN, f"{VIN}_battery") == entity_id
+        assert hass.states.get(entity_id).state == "64"
+        await async_wait_recording_done(hass)
+        recorded = await hass.async_add_executor_job(history.get_last_state_changes, hass, 20, entity_id)
+        values = [state.state for state in recorded[entity_id] if state.state in ("64", "61")]
+        assert values[-3:] == ["64", "61", "64"], values
