@@ -62,3 +62,20 @@ Candidate `f0c833f50f3944aa34ac06d05d465f83c2d0e8ec`: 87 Python tests, 51 Worker
 ## Existing installation migration gate
 
 The upstream `__init__.py` owns config entry migration, `base.py` owns VIN/key entity identity, and `config_flow.py` owns reauth. All three are inspected; no new runtime migration/controller is introduced. Modern entries have the same calendar schema as 2026.12.1; beta does not advance older stored calendar versions. Older flat VIN configuration is migrated by upstream and merged with existing nested values. CI now runs four additional HA harness tests after the original compatibility inventory: current entry no-op, older calendar migration/idempotence, actual registry reload with renamed synthetic SOC, manual reauth of existing entry preserving MQTT tokens and options. No actual provider calls or recorder database migration/backup restore are proven by these tests. Real rollback and recorder continuity require isolated HA lab and backup, not merely replacing files. Test results pending.
+
+### Migration acceptance (run 49979411150)
+
+Exact candidate `fb945d25eadf67ab2468fb0996beedeb5d698dc5`: all four HA migration tests PASS; 87 Python + 51 Worker + 82 adapted compatibility + 4 migration tests = 224 candidate tests. ZIP SHA-256 unchanged.
+
+### Package and recorder rehearsal
+
+The existing opt-in runner now installs the actual built ZIP into an empty component directory, verifies its bytes against the candidate, runs all candidate compatibility and migration tests, and restores the original component directory and original upstream tests before repeating the upstream suite. The added recorder test records synthetic PSA telemetry at 64%, 61%, then 64% across an actual HA entry reload and queries real recorder history. Source restore uses fresh HA pytest fixtures and is not a full HA backup restore; recorder continuity is within the candidate, not yet across a real in-place production upgrade/downgrade. No user credentials or production files are used. Results pending.
+
+### Isolated HA Lab rollback gate (operator approval required)
+
+1. Record actual installed integration version, HA version, config entry ID, renamed SOC entity/unique ID, device ID, representative recorder history and statistics, and current OAuth/MQTT availability locally. Never publish raw IDs, token values, OTP files or backups. Identify whether the recorder is SQLite or external. Keep live production untouched.
+2. Create and verify a restorable full lab backup/snapshot including the config directory, hidden .storage, integration files, OTP material, and recorder database (external recorder needs its own consistent backup). Keep backup separate from the active config tree; ensure it can be restored. Do not copy a running SQLite database as a substitute for consistent backup.
+3. Install only the exact accepted package in the isolated lab, replacing the whole integration directory, without deleting/recreating its entry. Verify package SHA-256, preflight/check, then restart only on success. Confirm no obsolete module files. Do not use concurrent copies of a real account's refresh tokens without assessing rotation/revocation risk.
+4. Compare identity and history across upgrade, live SOC freshness, scheduled refresh, MQTT and safe authorized commands. Test native reauth only in a dedicated lab session with operator consent. No synthetic runner result substitutes for this.
+5. Rehearse recovery of the original version AND matching config/database from the verified backup in the lab. Confirm entity IDs/history and reauthenticate if restored tokens are stale. A file-only rollback is insufficient if stored configuration or tokens have changed. Restoring a database can discard newer measurements; define the cutover/rollback window before production. Stop if preflight fails, never restart an invalid configuration.
+6. Record PASS/FAIL for each stage with sanitized evidence. Production deployment remains separately gated after vacation; no automatic installation or GA publication.
